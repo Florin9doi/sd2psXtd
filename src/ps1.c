@@ -94,6 +94,9 @@ bool ps1_task() {
 #if WITH_MX4SIO
         || (usb_mode == USB_MODE_UART && settings_get_mx4sio())
 #endif
+#if WITH_GAMESTUDIO
+        || (usb_mode == USB_MODE_UART && settings_get_gamestudio())
+#endif
         )
         return false;
 

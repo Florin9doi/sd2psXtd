@@ -66,6 +66,12 @@ void settings_set_mx4sio(bool enabled);
 /* Save at the mode boundary, with Core 1 stopped. */
 void settings_save_mx4sio(void);
 #endif
+#if WITH_GAMESTUDIO
+/* Same rules as for MX4SIO */
+bool settings_get_gamestudio(void);
+void settings_set_gamestudio(bool enabled);
+void settings_save_gamestudio(void);
+#endif
 bool settings_get_mca_enabled(void);
 void settings_set_mca_enabled(bool enabled);
 bool settings_get_tap_switches_card(void);

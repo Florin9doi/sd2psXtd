@@ -103,6 +103,18 @@ static bool mx4sio_requested;
 static bool mx4sio_saved;
 #endif
 
+#if WITH_GAMESTUDIO
+/* Flash-only boot preference like MX4SIO */
+#define SETTINGS_GAMESTUDIO_OFFSET 52U
+#define SETTINGS_GAMESTUDIO_TAG 0x47535431u
+_Static_assert(SETTINGS_GAMESTUDIO_OFFSET >= SETTINGS_SYNC_OFFSET + sizeof(settings_sync_record_t) + sizeof(uint32_t),
+               "Game Studio preference overlaps the MX4SIO preference");
+_Static_assert(SETTINGS_GAMESTUDIO_OFFSET + sizeof(uint32_t) <= WEAR_LEVELING_LOGICAL_SIZE,
+               "Game Studio preference exceeds the settings storage");
+static bool gamestudio_requested;
+static bool gamestudio_saved;
+#endif
+
 static settings_t settings;
 /* The settings.ini values as of the last read or write; flash at boot. */
 static serialized_settings_t serialized_settings;
@@ -501,6 +513,14 @@ void settings_init(void) {
     if (reset)
         settings_save_mx4sio();
 #endif
+#if WITH_GAMESTUDIO
+    uint32_t gamestudio_record = 0;
+    wear_leveling_read(SETTINGS_GAMESTUDIO_OFFSET, &gamestudio_record, sizeof(gamestudio_record));
+    gamestudio_saved = gamestudio_record == SETTINGS_GAMESTUDIO_TAG;
+    gamestudio_requested = !reset && gamestudio_saved;
+    if (reset)
+        settings_save_gamestudio();
+#endif
 
     tempmode = settings_get_mode(false);
     temp_usb_mode = USB_MODE_UART;
@@ -544,6 +564,25 @@ void settings_save_mx4sio(void) {
     if (wear_leveling_write(SETTINGS_MX4SIO_OFFSET, &record, sizeof(record)) == WEAR_LEVELING_FAILED)
         fatal(ERR_SETTINGS, "failed to save MX4SIO preference");
     mx4sio_saved = mx4sio_requested;
+}
+#endif
+
+#if WITH_GAMESTUDIO
+bool settings_get_gamestudio(void) {
+    return gamestudio_requested;
+}
+
+void settings_set_gamestudio(bool enabled) {
+    gamestudio_requested = enabled;
+}
+
+void settings_save_gamestudio(void) {
+    if (gamestudio_saved == gamestudio_requested)
+        return;
+    const uint32_t record = gamestudio_requested ? SETTINGS_GAMESTUDIO_TAG : 0;
+    if (wear_leveling_write(SETTINGS_GAMESTUDIO_OFFSET, &record, sizeof(record)) == WEAR_LEVELING_FAILED)
+        fatal(ERR_SETTINGS, "failed to save Game Studio preference");
+    gamestudio_saved = gamestudio_requested;
 }
 #endif
 

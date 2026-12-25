@@ -65,6 +65,12 @@ static lv_obj_t *scr_mx4sio, *scr_mx4sio_menu, *mx4sio_size_lbl, *mx4sio_read_lb
 static uint32_t mx4sio_sectors, mx4sio_blocks_read, mx4sio_blocks_written, mx4sio_write_errors;
 static bool mx4sio_force_update;
 #endif
+#if WITH_GAMESTUDIO
+static bool gamestudio_active, gamestudio_force_update, gamestudio_help;
+/* Only exists while the mode is active, the LVGL heap is almost full. */
+static lv_obj_t *scr_gamestudio, *gamestudio_name_lbl, *gamestudio_info_lbl, *gamestudio_message_lbl;
+static gamestudio_status_t gamestudio_status;
+#endif
 static enum {
     UI_STATE_SPLASH,
     UI_STATE_MAIN,
@@ -469,9 +475,14 @@ static void gui_tick(void) {
         prev_time = now_time;
         lv_tick_inc(diff_ms);
         delay = lv_timer_handler();
+        bool menu_available = true;
 #if WITH_MX4SIO
-        if (!mx4sio_active)
+        menu_available &= !mx4sio_active;
 #endif
+#if WITH_GAMESTUDIO
+        menu_available &= !gamestudio_active;
+#endif
+        if (menu_available)
             gui_menu_collect();
     }
 }
@@ -1039,6 +1050,119 @@ void gui_mx4sio(bool active) {
 }
 #endif
 
+#if WITH_GAMESTUDIO
+static void evt_scr_gamestudio(lv_event_t *event) {
+    if (event->code != LV_EVENT_KEY)
+        return;
+    uint32_t key = lv_event_get_key(event);
+    if (key == INPUT_KEY_ENTER) {
+        lv_label_set_text_static(gamestudio_message_lbl, "Returning...");
+        settings_set_gamestudio(false);
+    } else if (key == INPUT_KEY_MENU || (gamestudio_help && key == INPUT_KEY_BACK)) {
+        gamestudio_help = !gamestudio_help;
+        gamestudio_force_update = true;
+    } else if (!gamestudio_help && key == INPUT_KEY_PREV) {
+        gamestudio_step(-1);
+    } else if (!gamestudio_help && key == INPUT_KEY_NEXT) {
+        gamestudio_step(1);
+    }
+    lv_event_stop_bubbling(event);
+    time_screen = time_us_64();
+}
+
+static void create_gamestudio_screen(void) {
+    scr_gamestudio = ui_scr_create();
+    lv_obj_add_event_cb(scr_gamestudio, evt_scr_gamestudio, LV_EVENT_ALL, NULL);
+    ui_band(scr_gamestudio, 0, "Game Studio");
+    gamestudio_name_lbl = ui_label_create_at(scr_gamestudio, 2, 17, "");
+    lv_label_set_long_mode(gamestudio_name_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_width(gamestudio_name_lbl, DISPLAY_WIDTH - 4);
+    lv_obj_add_style(gamestudio_name_lbl, &main_scroll_style, 0);
+    gamestudio_info_lbl = ui_label_create_at(scr_gamestudio, 2, 29, "");
+    gamestudio_message_lbl = ui_label_create_at(scr_gamestudio, 2, 41, "");
+    ui_label_create_at(scr_gamestudio, 2, 54, "<Cart");
+    ui_label_create_at(scr_gamestudio, 48, 54, "Menu");
+    lv_obj_align(ui_label_create(scr_gamestudio, "Cart>"), LV_ALIGN_TOP_RIGHT, -2, 54);
+}
+
+void gui_gamestudio_status(const gamestudio_status_t *status) {
+    gamestudio_status = *status;
+}
+
+/* Setting an unchanged text would restart the scrolling. */
+static void gamestudio_set_text(lv_obj_t *label, const char *text) {
+    if (strcmp(lv_label_get_text(label), text) != 0)
+        lv_label_set_text(label, text);
+}
+
+static void update_gamestudio_screen(bool force) {
+    static uint64_t last_update;
+    static uint32_t shown_read, shown_written;
+    uint64_t now = time_us_64();
+    if (!force && now - last_update < 250 * 1000)
+        return;
+    last_update = now;
+
+    const gamestudio_status_t *status = &gamestudio_status;
+    const bool reading = status->blocks_read != shown_read;
+    const bool writing = status->blocks_written != shown_written;
+    shown_read = status->blocks_read;
+    shown_written = status->blocks_written;
+    if (reading || writing || status->state == GAMESTUDIO_LOADING)
+        oled_update_last_action_time();
+
+    if (!settings_get_gamestudio())
+        return; /* "Returning..." */
+    if (gamestudio_help) {
+        gamestudio_set_text(gamestudio_name_lbl, "Hold R to exit");
+        gamestudio_set_text(gamestudio_info_lbl, "Hold L: Back");
+        gamestudio_set_text(gamestudio_message_lbl, "");
+        return;
+    }
+    gamestudio_set_text(gamestudio_name_lbl, status->name);
+    gamestudio_set_text(gamestudio_info_lbl, status->info);
+
+    char text[20];
+    if (status->state == GAMESTUDIO_LOADING)
+        snprintf(text, sizeof(text), "Loading %u%%", status->percent);
+    else
+        snprintf(text, sizeof(text), "%s",
+                 status->state == GAMESTUDIO_ERROR ? "No cartridge"
+                 : status->save_failed             ? "SAVE FAILED"
+                 : status->unsaved                 ? "Saving..."
+                 : writing                         ? "Writing"
+                 : reading                         ? "Reading"
+                                                   : "Ready");
+    gamestudio_set_text(gamestudio_message_lbl, text);
+}
+
+void gui_gamestudio(bool active) {
+    if (gamestudio_active == active)
+        return;
+    gamestudio_active = active;
+    input_flush();
+    wait_button_release = true;
+    if (active) {
+        remove_splash_version();
+        /* Free the menu page that was open before creating the screen */
+        ui_goto_screen(scr_main);
+        gui_menu_collect();
+        create_gamestudio_screen();
+        gamestudio_help = false;
+        gamestudio_force_update = true;
+        ui_goto_screen(scr_gamestudio);
+    } else {
+        ui_state = UI_STATE_MAIN;
+        refresh_gui = true;
+        gui_menu_refresh_modes();
+        ui_goto_screen(scr_main);
+        lv_obj_del(scr_gamestudio);
+        scr_gamestudio = NULL;
+    }
+    oled_update_last_action_time();
+}
+#endif
+
 static void create_ui(void) {
     lv_style_init(&style_inv);
     lv_style_set_bg_opa(&style_inv, LV_OPA_COVER);
@@ -1179,6 +1303,16 @@ void gui_task(void) {
     if (mx4sio_active) {
         update_mx4sio_screen(mx4sio_force_update);
         mx4sio_force_update = false;
+        if (!wait_button_release)
+            input_update_display(g_navbar);
+        gui_tick();
+        return;
+    }
+#endif
+#if WITH_GAMESTUDIO
+    if (gamestudio_active) {
+        update_gamestudio_screen(gamestudio_force_update);
+        gamestudio_force_update = false;
         if (!wait_button_release)
             input_update_display(g_navbar);
         gui_tick();

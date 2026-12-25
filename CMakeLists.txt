@@ -14,12 +14,18 @@ option(SD2PSX_WITH_PSRAM "Build SD2PSX with PSRAM support" ON)
 option(SD2PSX_WITH_GUI   "Build SD2PSX with GUI support" ON)
 option(SD2PSX_WITH_LED   "Build SD2PSX with LED support" OFF)
 option(SD2PSX_WITH_MX4SIO "Build experimental MX4SIO mode" ON)
+option(SD2PSX_WITH_GAMESTUDIO "Build Datel Game Studio mode (needs PSRAM)" ON)
 option(DEBUG_USB_UART "Activate UART over USB for debugging" OFF)
 
 # variants
 include(misc/variants.cmake)
 if (NOT DEFINED SD2PSX_WITH_DEVLINK)
     set(SD2PSX_WITH_DEVLINK ${SD2PSX_WITH_DEVLINK_DEFAULT})
+endif()
+
+# The cartridge is held in PSRAM.
+if (NOT SD2PSX_WITH_PSRAM)
+    set(SD2PSX_WITH_GAMESTUDIO OFF)
 endif()
 
 # set proper target name
@@ -81,6 +87,18 @@ if (SD2PSX_WITH_MX4SIO)
     configure_file(src/mx4sio/mx4sio_spi.pio ${CMAKE_CURRENT_BINARY_DIR}/mx4sio/mx4sio_spi.pio)
     pico_generate_pio_header(${TARGET_NAME} ${CMAKE_CURRENT_BINARY_DIR}/mx4sio/mx4sio_spi.pio)
     set_source_files_properties(src/mx4sio/mx4sio_card.c PROPERTIES COMPILE_DEFINITIONS
+        "PIN_PSX_ACK=${PIN_PSX_ACK};PIN_PSX_SEL=${PIN_PSX_SEL};PIN_PSX_CLK=${PIN_PSX_CLK};PIN_PSX_CMD=${PIN_PSX_CMD};PIN_PSX_DAT=${PIN_PSX_DAT}")
+endif()
+
+if (SD2PSX_WITH_GAMESTUDIO)
+    target_sources(${TARGET_NAME} PRIVATE
+        src/gamestudio/gamestudio.c
+        src/gamestudio/gb_cart.c
+        src/gamestudio/gs_bus.c
+        src/gamestudio/gs_protocol.c)
+    configure_file(src/gamestudio/gamestudio_spi.pio ${CMAKE_CURRENT_BINARY_DIR}/gamestudio/gamestudio_spi.pio)
+    pico_generate_pio_header(${TARGET_NAME} ${CMAKE_CURRENT_BINARY_DIR}/gamestudio/gamestudio_spi.pio)
+    set_source_files_properties(src/gamestudio/gs_bus.c PROPERTIES COMPILE_DEFINITIONS
         "PIN_PSX_ACK=${PIN_PSX_ACK};PIN_PSX_SEL=${PIN_PSX_SEL};PIN_PSX_CLK=${PIN_PSX_CLK};PIN_PSX_CMD=${PIN_PSX_CMD};PIN_PSX_DAT=${PIN_PSX_DAT}")
 endif()
 
@@ -159,7 +177,8 @@ target_compile_options(sd2psx_common
 target_compile_definitions(sd2psx_common PUBLIC
                             USE_SPI_ARRAY_TRANSFER=1
                             WITH_DEVLINK=$<BOOL:${SD2PSX_WITH_DEVLINK}>
-                            WITH_MX4SIO=$<BOOL:${SD2PSX_WITH_MX4SIO}>)
+                            WITH_MX4SIO=$<BOOL:${SD2PSX_WITH_MX4SIO}>
+                            WITH_GAMESTUDIO=$<BOOL:${SD2PSX_WITH_GAMESTUDIO}>)
 if (SD2PSX_WITH_PSRAM)
     target_compile_definitions(sd2psx_common PUBLIC "WITH_PSRAM=1")
     target_link_libraries(${TARGET_NAME} PRIVATE mce_psram)

@@ -47,6 +47,12 @@ void settings_set_usb_mode(int mode) { if (mode != USB_MODE_MASS) sim.mca = mode
 bool settings_get_mx4sio(void) { return sim.mx4sio; }
 void settings_set_mx4sio(bool enabled) { sim.mx4sio = enabled; }
 #endif
+#if WITH_GAMESTUDIO
+#include "gamestudio/gamestudio.h"
+bool settings_get_gamestudio(void) { return sim.gamestudio; }
+void settings_set_gamestudio(bool enabled) { sim.gamestudio = enabled; }
+void gamestudio_step(int direction) { sim.cart_step = direction; }
+#endif
 bool settings_get_tap_switches_card(void) { return sim.tap_switches_card; }
 void settings_set_tap_switches_card(bool enabled) { sim.tap_switches_card = enabled; }
 int settings_get_ps2_variant(void) { return sim.variant; }

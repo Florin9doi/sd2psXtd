@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- Added the experimental Datel Game Studio mode. The device replaces the GB cartridge adapter of the disc, with cartridges and saves on the SD card. Select it with **Boot Mode → GameStudio** or `set mode gamestudio`. It is included in the SD2PSX firmware only.
+
 ## 2.0.0-rc3 - 2026-12-17
 
 ### Fixes

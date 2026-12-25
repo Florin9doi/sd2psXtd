@@ -97,6 +97,49 @@ int main(int argc, char **argv) {
     return 0;
 #endif
 
+#if WITH_GAMESTUDIO
+    step(GUI_SCREEN_IMAGE_TIMEOUT_US / 1000 + 100);
+    open_menu();
+    key(INPUT_KEY_ENTER);
+    key(INPUT_KEY_NEXT);
+    shot("gamestudio-menu");
+    key(INPUT_KEY_ENTER);
+    if (!settings_get_gamestudio()) {
+        fputs("The GameStudio row did not request the mode\n", stderr);
+        return 1;
+    }
+    gamestudio_status_t status = {.state = GAMESTUDIO_LOADING, .name = "Example Game.gbc", .info = "", .percent = 42};
+    gui_gamestudio_status(&status);
+    gui_gamestudio(true);
+    step(300);
+    shot("gamestudio-loading");
+    status.state = GAMESTUDIO_READY;
+    status.info = "MBC5 2MB+Save";
+    gui_gamestudio_status(&status);
+    step(300);
+    shot("gamestudio-active");
+    key(INPUT_KEY_NEXT);
+    if (sim.cart_step != 1) {
+        fputs("The right button did not change the cartridge\n", stderr);
+        return 1;
+    }
+    key(INPUT_KEY_MENU);
+    shot("gamestudio-session-menu");
+    key(INPUT_KEY_ENTER);
+    if (settings_get_gamestudio()) {
+        fputs("The Game Studio menu did not leave the mode\n", stderr);
+        return 1;
+    }
+    gui_gamestudio(false);
+    main_screen();
+    settings_set_gamestudio(true);
+    gui_gamestudio(true); /* the screen is created again */
+    step(300);
+    gui_gamestudio(false);
+    main_screen();
+    return 0;
+#endif
+
     /* Boot splash with the version, before the splash timeout. */
     step(500);
     shot("splash");

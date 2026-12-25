@@ -28,6 +28,9 @@
 #include "oled.h"
 #endif
 #endif
+#if WITH_GAMESTUDIO
+#include "gamestudio/gamestudio.h"
+#endif
 #include "settings.h"
 #include "usb/usb_session.h"
 #include "usb/usb_storage.h"
@@ -181,10 +184,17 @@ static void mx4sio_deinit(void) {
 }
 static const run_mode_t run_mode_mx4sio = {"MX4SIO", mx4sio_init, mx4sio_runnable, mx4sio_deinit};
 #endif
+#if WITH_GAMESTUDIO
+static const run_mode_t run_mode_gamestudio = {"Game Studio", gamestudio_init, gamestudio_task, gamestudio_deinit};
+#endif
 static const run_mode_t *select_run_mode(int usb_mode) {
 #if WITH_MX4SIO
     if (usb_mode == USB_MODE_UART && settings_get_mx4sio())
         return &run_mode_mx4sio;
+#endif
+#if WITH_GAMESTUDIO
+    if (usb_mode == USB_MODE_UART && settings_get_gamestudio())
+        return &run_mode_gamestudio;
 #endif
     switch (usb_mode) {
         case USB_MODE_MASS: return &run_mode_storage;

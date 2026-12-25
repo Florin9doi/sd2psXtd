@@ -32,6 +32,15 @@ jobs:
     - run: python3 tests/mx4sio/test_select.py
     - run: python3 tests/mx4sio/test_protocol.py
 
+  test_gamestudio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v4
+    - run: git submodule update --init --depth 1 ext/mce_common
+    - name: Test Game Studio mode
+      run: python3 tests/gamestudio/run.py
+
   test_mca:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -133,7 +142,7 @@ jobs:
 
   create_release:
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
-    needs: [build, test_ps1, test_mca, test_usb, test_mx4sio]
+    needs: [build, test_ps1, test_mca, test_usb, test_mx4sio, test_gamestudio]
     runs-on: ubuntu-latest
     steps:
     - name: Set release version

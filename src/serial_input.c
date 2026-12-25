@@ -15,6 +15,9 @@
 #if WITH_MX4SIO
 #include "mx4sio/mx4sio.h"
 #endif
+#if WITH_GAMESTUDIO
+#include "gamestudio/gamestudio.h"
+#endif
 #include "ps1/mmce/ps1_mmce.h"
 #include "ps2/mmceman/ps2_mmceman.h"
 #include "ps2/ps2_cardman.h"
@@ -40,6 +43,10 @@ typedef enum {
     SERIAL_INPUT_CMD_RESET_TO_BOOTLOADER,
 #if WITH_MX4SIO
     SERIAL_INPUT_CMD_MX4SIO_MODE,
+#endif
+#if WITH_GAMESTUDIO
+    SERIAL_INPUT_CMD_GAMESTUDIO_MODE,
+    SERIAL_INPUT_CMD_CART,
 #endif
     SERIAL_INPUT_CMD_PS1_MODE,
     SERIAL_INPUT_CMD_PS2_MODE,
@@ -100,6 +107,12 @@ static const char help_text[] =
 #if WITH_MX4SIO
     "  set mode mx4sio                     - Enter experimental read/write MX4SIO mode\n"
     "  set mode normal                     - Leave MX4SIO mode\n"
+#endif
+#if WITH_GAMESTUDIO
+    "  set mode gamestudio                 - GB cartridge adapter for the Datel Game Studio disc\n"
+    "                                        (leave with 'set mode normal')\n"
+    "  set cart <file>                     - Game Studio: insert a cartridge from /GameStudio;\n"
+    "                                        'card up' and 'card down' step through them\n"
 #endif
     "  set variant <variant>               - Set PS2 variant: retail, proto, conquest, arcade\n";
 
@@ -301,6 +314,24 @@ static void parse_command(char* input, serial_input_cmd_data_t* cmd_data) {
     int argc;
 
     cmd_data_init(cmd_data);
+#if WITH_GAMESTUDIO
+    /* The rest of the line is the file name, which can contain spaces. */
+    static const char set_cart[] = "set cart ";
+    if (strncmp(input, set_cart, sizeof(set_cart) - 1) == 0) {
+        char* name = input + sizeof(set_cart) - 1;
+        while (*name == ' ')
+            ++name;
+        size_t len = strlen(name);
+        while (len && name[len - 1] == ' ')
+            name[--len] = '\0';
+        cmd_data->cmd = SERIAL_INPUT_CMD_CART;
+        if (!len || strchr(name, '/') || !copy_path_arg(name, cmd_data)) {
+            cmd_data->cmd = SERIAL_INPUT_CMD_INVALID;
+            cmd_data->error = "Usage: set cart <file in /GameStudio>";
+        }
+        return;
+    }
+#endif
     argc = tokenize(input, argv, SERIAL_INPUT_MAX_ARGS);
 
     if (argc == 0) {
@@ -389,6 +420,11 @@ static void parse_command(char* input, serial_input_cmd_data_t* cmd_data) {
             cmd_data->cmd = SERIAL_INPUT_CMD_MX4SIO_MODE;
         } else
 #endif
+#if WITH_GAMESTUDIO
+        if (strcmp(argv[2], "gamestudio") == 0) {
+            cmd_data->cmd = SERIAL_INPUT_CMD_GAMESTUDIO_MODE;
+        } else
+#endif
         if (strcmp(argv[2], "ps1") == 0) {
             cmd_data->cmd = SERIAL_INPUT_CMD_PS1_MODE;
         } else if (strcmp(argv[2], "ps2") == 0) {
@@ -407,6 +443,9 @@ static void parse_command(char* input, serial_input_cmd_data_t* cmd_data) {
 #endif
 #if WITH_MX4SIO
                               ", mx4sio"
+#endif
+#if WITH_GAMESTUDIO
+                              ", gamestudio"
 #endif
                               ;
         }
@@ -436,6 +475,42 @@ static void execute_command(const serial_input_cmd_data_t* cmd_data) {
         cmd_data->cmd != SERIAL_INPUT_CMD_HELP && cmd_data->cmd != SERIAL_INPUT_CMD_VERSION &&
         cmd_data->cmd != SERIAL_INPUT_CMD_NONE && cmd_data->cmd != SERIAL_INPUT_CMD_INVALID) {
         printf("Busy: MX4SIO owns the SD card; use set mode normal to exit\n");
+        return;
+    }
+#endif
+#if WITH_GAMESTUDIO
+    if (gamestudio_is_running()) {
+        switch (cmd_data->cmd) {
+            case SERIAL_INPUT_CMD_NONE:
+            case SERIAL_INPUT_CMD_INVALID:
+            case SERIAL_INPUT_CMD_HELP:
+            case SERIAL_INPUT_CMD_VERSION:
+            case SERIAL_INPUT_CMD_NORMAL_MODE:
+            case SERIAL_INPUT_CMD_MASS_MODE:
+            case SERIAL_INPUT_CMD_CART:
+            case SERIAL_INPUT_CMD_LS:
+            case SERIAL_INPUT_CMD_STAT:
+                break;
+            case SERIAL_INPUT_CMD_CARD_UP:
+            case SERIAL_INPUT_CMD_CARD_DOWN:
+                printf("Changing the cartridge\n");
+                gamestudio_step(cmd_data->cmd == SERIAL_INPUT_CMD_CARD_UP ? 1 : -1);
+                return;
+            case SERIAL_INPUT_CMD_RESET:
+            case SERIAL_INPUT_CMD_RESET_TO_BOOTLOADER: {
+                gamestudio_status_t status;
+                gamestudio_get_status(&status);
+                if (!status.unsaved)
+                    break;
+                printf("Busy: the cartridge is being saved\n");
+                return;
+            }
+            default:
+                printf("Not available in Game Studio mode; leave it with 'set mode normal'\n");
+                return;
+        }
+    } else if (cmd_data->cmd == SERIAL_INPUT_CMD_CART) {
+        printf("Use set mode gamestudio first\n");
         return;
     }
 #endif
@@ -565,6 +640,20 @@ static void execute_command(const serial_input_cmd_data_t* cmd_data) {
             settings_set_mx4sio(true);
             break;
 #endif
+#if WITH_GAMESTUDIO
+        case SERIAL_INPUT_CMD_GAMESTUDIO_MODE:
+            if (settings_get_usb_mode(true) != USB_MODE_UART) {
+                printf("Use set mode normal before entering Game Studio mode\n");
+                break;
+            }
+            printf("Entering Game Studio mode\n");
+            settings_set_gamestudio(true);
+            break;
+        case SERIAL_INPUT_CMD_CART:
+            printf("Inserting %s\n", cmd_data->path);
+            gamestudio_select(cmd_data->path);
+            break;
+#endif
         case SERIAL_INPUT_CMD_PS1_MODE:
             printf("Set Mode: PS1\n");
             settings_set_mode(MODE_PS1);
@@ -584,6 +673,13 @@ static void execute_command(const serial_input_cmd_data_t* cmd_data) {
             if (mx4sio_is_running() || (settings_get_mx4sio() && settings_get_usb_mode(true) == USB_MODE_UART)) {
                 settings_set_mx4sio(false);
                 printf("Leaving MX4SIO mode\n");
+                break;
+            }
+#endif
+#if WITH_GAMESTUDIO
+            if (gamestudio_is_running() || (settings_get_gamestudio() && settings_get_usb_mode(true) == USB_MODE_UART)) {
+                settings_set_gamestudio(false);
+                printf("Leaving Game Studio mode\n");
                 break;
             }
 #endif
@@ -670,6 +766,19 @@ static void execute_command(const serial_input_cmd_data_t* cmd_data) {
                 printf("Sectors: %lu read, %lu written (%lu write errors)\n",
                        (unsigned long)status.blocks_read, (unsigned long)status.blocks_written,
                        (unsigned long)status.write_errors);
+            } else
+#endif
+#if WITH_GAMESTUDIO
+            if (gamestudio_is_running()) {
+                static const char* const states[] = {"loading", "ready", "error"};
+                gamestudio_status_t status;
+                gamestudio_get_status(&status);
+                printf("Mode: Game Studio\n");
+                printf("Cartridge: %s (%s, %s%s)\n", status.name, states[status.state], status.info,
+                       status.save_failed ? ", SAVE FAILED" : status.unsaved ? ", unsaved" : "");
+                printf("Commands: %lu, blocks: %lu read, %lu written, %lu transfers aborted\n",
+                       (unsigned long)status.commands, (unsigned long)status.blocks_read,
+                       (unsigned long)status.blocks_written, (unsigned long)status.aborted);
             } else
 #endif
 #if WITH_DEVLINK

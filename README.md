@@ -13,6 +13,7 @@ It provides the same functionality as the official stable firmware and extends i
 - **PS2:** PS1 dynamic mode selection
 - **PS2:** MMCEMAN and MMCEDRV support
 - **PS2:** [Experimental read/write MX4SIO mode](#experimental-mx4sio-mode)
+- **PS2:** [Datel Game Studio cartridge adapter](doc/gamestudio.md) (experimental)
 - **PS2:** Instant card availability
 - **PS2:** 1-128 MB card size support
 - **PS2:** Support for developer (`DTL-H` & `DTL-T`), Arcade (`COH-H`) and Prototype (`EB`?) models is available.
@@ -72,6 +73,7 @@ The device remembers the mode across reboots. Hold the right button on the MX4SI
 - [Display and menus](doc/gui.md) — main screen, status icons, and the on-device menu.
 - [Display customization](doc/customization.md) — startup splash and card images.
 - [DevLink Mode](doc/devlink.md) — experimental PS1/PS2 development bridge over USB.
+- [Datel Game Studio mode](doc/gamestudio.md) — GB cartridges from the SD card for the Game Studio disc.
 - [Experimental MX4SIO mode](doc/gui.md#experimental-mx4sio-readwrite) — read/write physical SD access from a PS2, including the OLED selection screens.
 
 ## Special Thanks to...

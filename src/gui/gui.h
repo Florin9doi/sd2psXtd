@@ -13,6 +13,11 @@ void gui_mx4sio(bool active);
 void gui_mx4sio_status(uint32_t sectors, uint32_t blocks_read, uint32_t blocks_written,
                        uint32_t write_errors);
 #endif
+#if WITH_GAMESTUDIO
+#include "gamestudio/gamestudio.h"
+void gui_gamestudio(bool active);
+void gui_gamestudio_status(const gamestudio_status_t *status);
+#endif
 #if WITH_DEVLINK
 /* DevLink Mode: SIO responder running, host port open, console session linked,
    PSRAM backlog lost after a stalled transfer */

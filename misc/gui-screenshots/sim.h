@@ -9,6 +9,10 @@ typedef struct {
 #if WITH_MX4SIO
     bool mx4sio;           /* Saved MX4SIO mode requested */
 #endif
+#if WITH_GAMESTUDIO
+    bool gamestudio;       /* Saved Game Studio mode requested */
+    int cart_step;         /* last gamestudio_step() */
+#endif
     int variant;           /* PS2_VARIANT_* */
     int magicgate;         /* 0 = no CIV deployed */
     uint32_t card_size;    /* PS2 card size in bytes */

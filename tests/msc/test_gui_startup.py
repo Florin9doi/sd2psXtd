@@ -312,3 +312,66 @@ if 'gui_mx4sio' in syms:
     call('settings_init')
     assert not call('settings_get_mx4sio') and call('settings_get_mode', 0) == 1
     print('MX4SIO confirmation, active screen, return, and saved boot preference passed')
+
+if 'gui_gamestudio' in syms:
+    hooks.pop(syms['settings_get_gamestudio'], None)
+    if 'gui_mx4sio' not in syms:  # flash storage is set up above otherwise
+        raise SystemExit('Game Studio is tested with MX4SIO enabled')
+
+    def status(state, info, percent=0, unsaved=0, failed=0, read=0):
+        """gamestudio_status_t: the ARM EABI makes the enum one byte."""
+        name = 'A cartridge with a name that is longer than the display is wide.gbc'
+        u.mem_write(0x20045000, name.encode() + b'\0')
+        u.mem_write(0x20045100, info.encode() + b'\0')
+        u.mem_write(0x20045200, struct.pack('<B3xII3Bx4I', state, 0x20045000, 0x20045100, percent, unsaved, failed,
+                                            read, 0, 0, 0))
+        call('gui_gamestudio_status', 0x20045200)
+
+    def show(expected):
+        global mock_time_us
+        mock_time_us += 250_000
+        call('gui_task')
+        assert label_text('gamestudio_message_lbl') == expected, label_text('gamestudio_message_lbl')
+
+    call('settings_init')
+    assert not call('settings_get_gamestudio')
+    for session in range(3):  # leaks would use up the heap
+        call('lv_disp_load_scr', menu_screen)
+        call('gui_menu_reset')
+        call('lv_event_send', boot_row, click, 0)
+        sd_present = False
+        call('lv_event_send', dict(label_rows(object_ptr('option_page')))['GameStudio'], click, 0)
+        assert not call('settings_get_gamestudio')
+        sd_present = True
+        call('lv_event_send', dict(label_rows(object_ptr('option_page')))['No SD card'], click, 0)
+        assert call('settings_get_gamestudio')
+        call('settings_save_gamestudio')
+        call('settings_init')
+        assert call('settings_get_gamestudio') and not call('settings_get_mx4sio')
+
+        status(0, '', percent=42)
+        call('gui_gamestudio', 1)
+        assert call('lv_disp_get_scr_act', 0) == object_ptr('scr_gamestudio')
+        show('Loading 42%')
+        status(1, 'MBC3 2MB+Clock')
+        show('Ready')
+        status(1, 'MBC3 2MB+Clock', read=5)
+        show('Reading')
+        status(1, 'MBC3 2MB+Clock', unsaved=1, read=5)
+        show('Saving...')
+        call('lv_refr_now', 0)
+        heap('Game Studio screen rendered')
+        group = call('lv_group_get_default')
+        call('lv_group_send_data', group, 54)  # INPUT_KEY_MENU
+        show('')
+        assert label_text('gamestudio_name_lbl') == 'Hold R to exit'
+        call('lv_group_send_data', group, 53)  # INPUT_KEY_BACK
+        show('Saving...')
+        call('lv_group_send_data', group, 52)  # INPUT_KEY_ENTER
+        assert not call('settings_get_gamestudio')
+        call('gui_gamestudio', 0)
+        assert call('lv_disp_get_scr_act', 0) == object_ptr('scr_main')
+        call('settings_save_gamestudio')
+        call('settings_init')
+        assert not call('settings_get_gamestudio')
+    print('Game Studio start, screen, return, and saved boot preference passed')
