@@ -6,6 +6,10 @@
 
 - Added the experimental Datel Game Studio mode. The device replaces the GB cartridge adapter of the disc, with cartridges and saves on the SD card. Select it with **Boot Mode → GameStudio** or `set mode gamestudio`. It is included in the SD2PSX firmware only.
 
+### Fixes
+
+- The PS3 Memory Card Adaptor now reports the card as a PS1 card in PS1 mode instead of a PS2 card. The card ignores memory card frames clocked at PS2 speed, as a real PS1 card does, unless PS1 mode was entered temporarily from PS2 mode.
+
 ## 2.0.0-rc3 - 2026-12-17
 
 ### Fixes

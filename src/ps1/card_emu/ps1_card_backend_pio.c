@@ -164,13 +164,30 @@ static uint8_t __time_critical_func(ps1_pio_receive_cntrl)(uint8_t *cmd) {
     return PS1_RECEIVE_OK;
 }
 
+/* A memory card frame whose first byte arrived sooner than this after SEL
+ * was clocked at 2 MHz or more: PS2 card speed. A real PS1 card cannot
+ * follow that clock and does not answer, so hosts that probe at PS2 speed
+ * first (the PS2 and the PS3 Memory Card Adaptor send 81 11) only identify
+ * a PS1 card when this one stays silent too. The PS3 adaptor otherwise
+ * reports a PS2 card. Their PS1 accesses run at PS1 speed and are answered. */
+#define PS1_PIO_MIN_FIRST_BYTE_US 4U
+
+static volatile uint32_t sel_fall_us;
+static bool ignore_fast_frames;
+
 static uint8_t __time_critical_func(ps1_pio_receive_first)(uint8_t *cmd) {
-    while (!ps1_mc_reset && !ps1_mc_reset && !ps1_mc_reset && !ps1_mc_reset && !ps1_mc_reset) {
-        if (atomic_load_explicit(&ps1_mc_exit_request, memory_order_relaxed))
-            return PS1_RECEIVE_EXIT;
+    while (true) {
+        while (!ps1_mc_reset && !ps1_mc_reset && !ps1_mc_reset && !ps1_mc_reset && !ps1_mc_reset) {
+            if (atomic_load_explicit(&ps1_mc_exit_request, memory_order_relaxed))
+                return PS1_RECEIVE_EXIT;
+        }
+        ps1_mc_reset = 0;
+        uint8_t received = ps1_pio_receive_mc(cmd);
+        /* Without a reply or ACK the host ends the frame; skip to the next. */
+        if (received != PS1_RECEIVE_OK || *cmd != 0x81 || !ignore_fast_frames ||
+            time_us_32() - sel_fall_us >= PS1_PIO_MIN_FIRST_BYTE_US)
+            return received;
     }
-    ps1_mc_reset = 0;
-    return ps1_pio_receive_mc(cmd);
 }
 
 static void ps1_pio_finish(void) {}
@@ -230,6 +247,7 @@ static void __time_critical_func(card_deselected)(uint gpio, uint32_t event_mask
         ps1_pio_reset();
         ps1_card_active = false;
     } else if (gpio == PIN_PSX_SEL && (event_mask & GPIO_IRQ_EDGE_FALL)) {
+        sel_fall_us = time_us_32();
         ps1_card_active = true;
     }
 
@@ -283,6 +301,10 @@ static void ps1_pio_set_irq_enabled_with_callback(uint gpio, uint32_t events, bo
 
 static void ps1_pio_memory_card_startup(void) {
     DPRINTF("Secondary core!\n");
+
+    /* With PS2 as the saved mode, PS1 is only temporary and a PS2-speed
+       81 11 must still reach the card to switch back to PS2. */
+    ignore_fast_frames = settings_get_mode(false) == MODE_PS1;
 
     ps1_pio_set_irq_enabled_with_callback(PIN_PSX_SEL, GPIO_IRQ_EDGE_RISE, 1, card_deselected);
     ps1_pio_set_irq_enabled_with_callback(PIN_PSX_SEL, GPIO_IRQ_EDGE_FALL, 1, card_deselected);
