@@ -9,6 +9,7 @@
 ### Fixes
 
 - The PS3 Memory Card Adaptor now reports the card as a PS1 card in PS1 mode instead of a PS2 card. The card ignores memory card frames clocked at PS2 speed, as a real PS1 card does, unless PS1 mode was entered temporarily from PS2 mode.
+- Switching between PS1 and PS2 mode now removes the card for 500 ms, as a card switch does, so the console or the PS3 sees the new card type. Before, the card was missing for a few milliseconds at most and the old card type stayed.
 
 ## 2.0.0-rc3 - 2026-12-17
 

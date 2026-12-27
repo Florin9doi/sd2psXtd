@@ -205,6 +205,16 @@ static const run_mode_t *select_run_mode(int usb_mode) {
     }
 }
 
+/* Like a card switch within a mode (500 ms for PS2): the console or the PS3
+ * only re-identifies the card after it has seen the card missing. A switch
+ * between PS1 and PS2 mode otherwise leaves it absent for a few milliseconds
+ * at most, and the host keeps the old card type. */
+#define CARD_MODE_SWITCH_DISCONNECT_MS 500
+
+static bool is_card_mode(const run_mode_t *mode) {
+    return mode == &run_mode_ps1 || mode == &run_mode_ps2;
+}
+
 #ifdef LINKER_CARD_CACHE
 /* Called with core 1 stopped, before any PS2 or MX4SIO backend starts.
  * A PS1 session may have replaced all 128 KiB with card contents. */
@@ -261,13 +271,26 @@ int main() {
     led_init();
 #endif
 
+    const run_mode_t *previous_mode = NULL;
+    int previous_saved_mode = -1;
     while (1) {
         /* Mounts the SD card as the USB mode requires and imports settings.ini,
            which may change the modes selected below. */
         settings_prepare_session();
         usb_session_prepare();
         const run_mode_t *mode = select_run_mode(usb_session_get_mode());
+        int saved_mode = settings_get_mode(false);
         QPRINTF("Starting %s mode...\n", mode->name);
+
+        /* Core 1 is stopped and an MCA session has disconnected from USB, so
+           the card is missing until the new mode starts. Temporary PS1 mode
+           and its return to PS2 are requested by the console itself and keep
+           the saved mode: they switch at once. */
+        if (is_card_mode(previous_mode) && is_card_mode(mode) && mode != previous_mode &&
+            saved_mode != previous_saved_mode)
+            sleep_ms(CARD_MODE_SWITCH_DISCONNECT_MS);
+        previous_mode = mode;
+        previous_saved_mode = saved_mode;
 
 #ifdef LINKER_CARD_CACHE
         if (mode != &run_mode_ps1)
