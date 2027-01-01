@@ -567,6 +567,18 @@ void settings_save_mx4sio(void) {
 }
 #endif
 
+#if WITH_POCKETSTATION
+static bool pocketstation_requested;
+
+bool settings_get_pocketstation(void) {
+    return pocketstation_requested;
+}
+
+void settings_set_pocketstation(bool enabled) {
+    pocketstation_requested = enabled;
+}
+#endif
+
 #if WITH_GAMESTUDIO
 bool settings_get_gamestudio(void) {
     return gamestudio_requested;

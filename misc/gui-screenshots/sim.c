@@ -53,6 +53,20 @@ static void open_menu(void) {
     key(INPUT_KEY_MENU);
 }
 
+#if WITH_POCKETSTATION
+/* A frame of the PocketStation's clock, captured with "pks screen" */
+static const uint32_t pks_clock_rows[32] = {
+    0x00000000, 0x00000118, 0x00000054, 0x00000017,
+    0x00000295, 0x00000017, 0x00000054, 0x00000118,
+    0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x61C0E380, 0x1221144A, 0x0B21965F, 0x7AA1555F,
+    0x8A6134CE, 0x8A211444, 0x71C0E380, 0x00000000,
+    0x00000000, 0x00000000, 0x00000000, 0x00000000,
+    0x0000003F, 0x00000021, 0xEE0003A1, 0xA80002A1,
+    0xEE0003AD, 0xA2000221, 0xEE00039E, 0x00000000,
+};
+#endif
+
 static void defaults(void) {
     sim = (sim_state_t){
         .mode = MODE_PS2, .variant = PS2_VARIANT_RETAIL, .magicgate = 1,
@@ -136,6 +150,51 @@ int main(int argc, char **argv) {
     gui_gamestudio(true); /* the screen is created again */
     step(300);
     gui_gamestudio(false);
+    main_screen();
+    return 0;
+#endif
+
+#if WITH_POCKETSTATION
+    step(GUI_SCREEN_IMAGE_TIMEOUT_US / 1000 + 100);
+    open_menu();
+    key(INPUT_KEY_ENTER);
+    key(INPUT_KEY_NEXT); /* Boot Mode opens with the saved PS2 row focused */
+    shot("pocketstation-menu");
+    key(INPUT_KEY_ENTER);
+    if (!settings_get_pocketstation()) {
+        fputs("The PocketStation row did not request the mode\n", stderr);
+        return 1;
+    }
+    pocketstation_status_t status = {.docked = true, .lcd_on = true, .screen_version = 1, .rows = pks_clock_rows};
+    gui_pocketstation_status(&status);
+    gui_pocketstation(true);
+    step(300);
+    shot("pocketstation-active");
+    status.led = true;
+    status.buttons = PKS_BUTTON_ACTION;
+    gui_pocketstation_status(&status);
+    step(300);
+    shot("pocketstation-led");
+    status.led = false;
+    status.buttons = PKS_BUTTON_LEFT;
+    status.unsaved = true;
+    gui_pocketstation_status(&status);
+    step(300);
+    shot("pocketstation-saving");
+    status.buttons = 0;
+    status.unsaved = false;
+    status.docked = false;
+    gui_pocketstation_status(&status);
+    step(300);
+    shot("pocketstation-out");
+    gui_pocketstation(false);
+    main_screen();
+    status = (pocketstation_status_t){.error = "No BIOS"};
+    gui_pocketstation_status(&status);
+    gui_pocketstation(true); /* the screen is created again */
+    step(300);
+    shot("pocketstation-error");
+    gui_pocketstation(false);
     main_screen();
     return 0;
 #endif

@@ -44,6 +44,10 @@ set mode devlink [ps1|ps2]
 set mode mx4sio
 set mode gamestudio
 set cart <file>
+set mode pocketstation
+pks [reset|dock|undock|screen]
+pks time YYYY-MM-DD HH:MM:SS
+pks press <a|r|l|d|u...> [ms]
 set variant <retail|proto|conquest|arcade>
 ```
 
@@ -52,6 +56,8 @@ set variant <retail|proto|conquest|arcade>
 On builds with [MX4SIO](gui.md#experimental-mx4sio-readwrite), `set mode mx4sio` enters the saved read/write SD mode from the Normal USB profile. `set mode normal` leaves MX4SIO and restores memory-card emulation. While MX4SIO owns the card, the terminal accepts `help`, `version`, and the return command.
 
 `set mode gamestudio` enters the [Game Studio](gamestudio.md) mode of the *sd2psx* firmware, and `set mode normal` leaves it. In this mode, `set cart <file>`, `card up` and `card down` change the cartridge.
+
+`set mode pocketstation` enters the [PocketStation](pocketstation.md) mode of the *sd2psx* firmware, and `set mode normal` leaves it. The `pks` commands show its status and LCD, reset it, put it in or out of the slot, set its clock and press its buttons.
 
 ## General: USB PS3 Memory Card Adaptor Emulation
 

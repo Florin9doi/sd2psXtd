@@ -97,6 +97,9 @@ bool ps1_task() {
 #if WITH_GAMESTUDIO
         || (usb_mode == USB_MODE_UART && settings_get_gamestudio())
 #endif
+#if WITH_POCKETSTATION
+        || (usb_mode == USB_MODE_UART && settings_get_pocketstation())
+#endif
         )
         return false;
 

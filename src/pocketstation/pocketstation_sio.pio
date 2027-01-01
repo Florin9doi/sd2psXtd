@@ -1,0 +1,79 @@
+; PocketStation on the PS1 memory card port. The byte loops are those of
+; ps1_mc_spi.pio: LSB first, DAT and ACK open drain. Here the emulated kernel
+; decides when a byte gets its /ACK: the reply byte it loaded is pushed, and
+; taking it from the FIFO sends the /ACK pulse.
+; Pins are injected by CMake (see misc/variants.cmake).
+.define PUBLIC PIN_PSX_ACK ${PIN_PSX_ACK}
+.define PUBLIC PIN_PSX_SEL ${PIN_PSX_SEL}
+.define PUBLIC PIN_PSX_CLK ${PIN_PSX_CLK}
+.define PUBLIC PIN_PSX_CMD ${PIN_PSX_CMD}
+.define PUBLIC PIN_PSX_DAT ${PIN_PSX_DAT}
+
+.program pks_reader
+    wait 0 gpio PIN_PSX_SEL
+.wrap_target
+    wait 0 gpio PIN_PSX_CLK
+    wait 1 gpio PIN_PSX_CLK
+    in pins, 1
+.wrap
+
+; The word pushed is the inverted byte: a 1 bit pulls DAT low.
+.program pks_writer
+    set pindirs, 0
+    wait 0 gpio PIN_PSX_SEL
+.wrap_target
+    pull block
+    wait 1 gpio PIN_PSX_CLK
+    set x, 7
+    irq 5
+sendbit:
+    wait 1 gpio PIN_PSX_CLK
+    wait 0 gpio PIN_PSX_CLK
+    out pindirs, 1
+    jmp x-- sendbit
+.wrap
+
+.program pks_ack
+    set pindirs, 0
+.wrap_target
+    wait 1 irq 5 [7]        ; 3.2 us to assertion
+    set pindirs, 1 [5]      ; ACK low for 2.4 us
+    set pindirs, 0
+.wrap
+
+% c-sdk {
+
+#define PKS_ACK_CLKDIV 96
+
+static inline void pks_reader_program_init(PIO pio, uint sm, uint offset) {
+    pio_sm_config c = pks_reader_program_get_default_config(offset);
+    sm_config_set_in_pins(&c, PIN_PSX_CMD);
+    /* shift right, autopush every 8 bits: the byte is in bits 31..24 */
+    sm_config_set_in_shift(&c, true, true, 8);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+    pio_sm_init(pio, sm, offset, &c);
+}
+
+static inline void pks_writer_program_init(PIO pio, uint sm, uint offset) {
+    pio_sm_config c = pks_writer_program_get_default_config(offset);
+    sm_config_set_out_pins(&c, PIN_PSX_DAT, 1);
+    sm_config_set_set_pins(&c, PIN_PSX_DAT, 1);
+    pio_sm_set_pins_with_mask(pio, sm, 0, 1u << PIN_PSX_DAT);
+    pio_sm_set_consecutive_pindirs(pio, sm, PIN_PSX_DAT, 1, false);
+    pio_gpio_init(pio, PIN_PSX_DAT);
+    sm_config_set_out_shift(&c, true, true, 8);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+    pio_sm_init(pio, sm, offset, &c);
+}
+
+static inline void pks_ack_program_init(PIO pio, uint sm, uint offset) {
+    pio_sm_config c = pks_ack_program_get_default_config(offset);
+    sm_config_set_set_pins(&c, PIN_PSX_ACK, 1);
+    pio_sm_set_pins_with_mask(pio, sm, 0, 1u << PIN_PSX_ACK);
+    pio_sm_set_consecutive_pindirs(pio, sm, PIN_PSX_ACK, 1, false);
+    pio_gpio_init(pio, PIN_PSX_ACK);
+    sm_config_set_clkdiv_int_frac(&c, PKS_ACK_CLKDIV, 0);
+    pio_sm_init(pio, sm, offset, &c);
+}
+
+%}

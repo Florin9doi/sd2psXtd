@@ -30,6 +30,9 @@
 #include "ps1/card_emu/ps1_mc_data_interface.h"
 #include "ps2/ps2_cardman.h"
 #include "splash.h"
+#if WITH_POCKETSTATION
+#include "pocketstation/pks.h"
+#endif
 #include "settings.h"
 #include "sd.h"
 #include "gui_menu.h"
@@ -64,6 +67,13 @@ static lv_obj_t *scr_mx4sio, *scr_mx4sio_menu, *mx4sio_size_lbl, *mx4sio_read_lb
     *mx4sio_write_lbl, *mx4sio_message, *mx4sio_read_indicator, *mx4sio_write_indicator;
 static uint32_t mx4sio_sectors, mx4sio_blocks_read, mx4sio_blocks_written, mx4sio_write_errors;
 static bool mx4sio_force_update;
+#endif
+#if WITH_POCKETSTATION
+static bool pocketstation_active;
+/* Only exists while the mode is active */
+static lv_obj_t *scr_pocketstation, *pks_lcd_img, *pks_error_lbl, *pks_led_obj, *pks_state_lbl;
+static lv_obj_t *pks_btn_lbl[4]; /* Left, Down, Right, Action */
+static pocketstation_status_t pocketstation_status;
 #endif
 #if WITH_GAMESTUDIO
 static bool gamestudio_active, gamestudio_force_update, gamestudio_help;
@@ -481,6 +491,9 @@ static void gui_tick(void) {
 #endif
 #if WITH_GAMESTUDIO
         menu_available &= !gamestudio_active;
+#endif
+#if WITH_POCKETSTATION
+        menu_available &= !pocketstation_active;
 #endif
         if (menu_available)
             gui_menu_collect();
@@ -1163,6 +1176,180 @@ void gui_gamestudio(bool active) {
 }
 #endif
 
+#if WITH_POCKETSTATION
+/* The 32x32 LCD at twice its size in the middle, hints for the buttons left
+ * and right of it. Black pixels of the LCD are lit. */
+#define PKS_SCALE 2
+#define PKS_IMG_SIZE (32 * PKS_SCALE)
+/* The image has a byte of margin on both sides for the dotted lines that
+ * frame the LCD (LVGL skips 1-pixel-wide images) */
+#define PKS_IMG_X (32 - 8)
+#define PKS_IMG_W (PKS_IMG_SIZE + 16)
+#define PKS_IMG_STRIDE (PKS_IMG_W / 8)
+static uint8_t pks_img_data[8 + PKS_IMG_STRIDE * PKS_IMG_SIZE];
+static const lv_img_dsc_t pks_img_dsc = {
+    .header = {.cf = LV_IMG_CF_INDEXED_1BIT, .always_zero = 0, .w = PKS_IMG_W, .h = PKS_IMG_SIZE},
+    .data_size = sizeof(pks_img_data),
+    .data = pks_img_data,
+};
+
+/* 16x18 outline of a PocketStation: screen, cross pad, round button */
+static const uint8_t pks_icon_data[8 + 18 * 2] = {
+    0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, /* palette: background, lit */
+    0x1F, 0xF8, 0x20, 0x04, 0x40, 0x02, 0x4F, 0xF2, 0x48, 0x12, 0x48, 0x12, 0x48, 0x12, 0x48, 0x12, 0x48, 0x12, 0x4F, 0xF2, 0x40, 0x02, 0x44, 0x1A, 0x4E, 0x7A, 0x44, 0x1A, 0x40, 0x02, 0x40, 0x02, 0x20, 0x04, 0x1F, 0xF8,
+};
+static const lv_img_dsc_t pks_icon_dsc = {
+    .header = {.cf = LV_IMG_CF_INDEXED_1BIT, .always_zero = 0, .w = 16, .h = 18},
+    .data_size = sizeof(pks_icon_data),
+    .data = pks_icon_data,
+};
+
+static lv_obj_t *pks_caption(int x, int y, const char *text) {
+    lv_obj_t *label = ui_label_create_at(scr_pocketstation, x, y, text);
+    lv_obj_set_style_text_font(label, &tiny_font, 0);
+    return label;
+}
+
+static void create_pocketstation_screen(void) {
+    scr_pocketstation = ui_scr_create();
+    const int right = 32 + PKS_IMG_SIZE;
+
+    /* palette: 0 = background, 1 = lit */
+    memset(pks_img_data, 0, sizeof(pks_img_data));
+    pks_img_data[3] = 0xFF;
+    memset(&pks_img_data[4], 0xFF, 4);
+    /* Dotted lines at x = 29 and x = 98, a big LCD pixel away from it,
+     * every other row */
+    for (int y = 0; y < PKS_IMG_SIZE; y += 2) {
+        pks_img_data[8 + y * PKS_IMG_STRIDE] = 0x01 << PKS_SCALE;
+        pks_img_data[8 + y * PKS_IMG_STRIDE + PKS_IMG_STRIDE - 1] = 0x80 >> PKS_SCALE;
+    }
+    pks_lcd_img = lv_img_create(scr_pocketstation);
+    lv_img_set_src(pks_lcd_img, &pks_img_dsc);
+    lv_obj_set_pos(pks_lcd_img, PKS_IMG_X, 0);
+
+    pks_error_lbl = ui_label_create_at(scr_pocketstation, 32, 24, "");
+    lv_obj_set_width(pks_error_lbl, PKS_IMG_SIZE);
+    lv_obj_set_style_text_align(pks_error_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(pks_error_lbl, LV_LABEL_LONG_WRAP);
+
+    /* Top left: a PocketStation */
+    lv_obj_t *icon = lv_img_create(scr_pocketstation);
+    lv_img_set_src(icon, &pks_icon_dsc);
+    lv_obj_set_pos(icon, 8, 3);
+
+    /* Top right: the red LED, below it out of the slot / saving */
+    pks_led_obj = lv_obj_create(scr_pocketstation);
+    lv_obj_remove_style_all(pks_led_obj);
+    lv_obj_clear_flag(pks_led_obj, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(pks_led_obj, 7, 7);
+    lv_obj_set_pos(pks_led_obj, right + 12, 4);
+    lv_obj_set_style_radius(pks_led_obj, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(pks_led_obj, 1, 0);
+    lv_obj_set_style_border_color(pks_led_obj, COLOR_FG, 0);
+    lv_obj_set_style_bg_color(pks_led_obj, COLOR_FG, 0);
+    lv_obj_set_style_bg_opa(pks_led_obj, LV_OPA_TRANSP, 0);
+    pks_state_lbl = pks_caption(right + 6, 15, "");
+
+    /* Middle: hold L = Down, hold R = Action. Bottom: tap = Left / Right */
+    pks_caption(6, 27, "HOLD");
+    pks_btn_lbl[1] = ui_label_create_at(scr_pocketstation, 12, 34, "v");
+    pks_caption(right + 7, 27, "HOLD");
+    pks_btn_lbl[3] = ui_label_create_at(scr_pocketstation, right + 12, 34, "o");
+    pks_caption(8, 47, "TAP");
+    pks_btn_lbl[0] = ui_label_create_at(scr_pocketstation, 12, 54, "<");
+    pks_caption(right + 9, 47, "TAP");
+    pks_btn_lbl[2] = ui_label_create_at(scr_pocketstation, right + 12, 54, ">");
+}
+
+void gui_pocketstation_status(const pocketstation_status_t *status) {
+    pocketstation_status = *status;
+}
+
+static void update_pocketstation_screen(void) {
+    static uint32_t shown_version;
+    static uint8_t shown_buttons = 0xFF;
+    static int shown_led = -1;
+    static const char *shown_state;
+    static bool first = true;
+    const pocketstation_status_t *st = &pocketstation_status;
+
+    if (first || (st->error && strcmp(lv_label_get_text(pks_error_lbl), st->error) != 0)) {
+        lv_label_set_text(pks_error_lbl, st->error ? st->error : "");
+        first = false;
+    }
+
+    if (!st->error && st->rows && st->screen_version != shown_version) {
+        shown_version = st->screen_version;
+        uint8_t *bits = &pks_img_data[8];
+        for (int y = 0; y < 32; y++) {
+            uint8_t line[PKS_IMG_SIZE / 8];
+            const uint32_t row = st->lcd_on ? st->rows[y] : 0;
+            for (int x = 0; x < 32; x += 4) {
+                /* 4 pixels -> one byte, MSB = left */
+                uint8_t v = 0;
+                for (int i = 0; i < 4; i++)
+                    if ((row >> (x + i)) & 1)
+                        v |= (uint8_t)(0xC0u >> (i * 2));
+                line[x / 4] = v;
+            }
+            for (int r = 0; r < PKS_SCALE; r++)
+                memcpy(&bits[(y * PKS_SCALE + r) * PKS_IMG_STRIDE + 1], line, sizeof(line));
+        }
+        lv_obj_invalidate(pks_lcd_img);
+    }
+
+    static const uint8_t masks[4] = {PKS_BUTTON_LEFT, PKS_BUTTON_DOWN, PKS_BUTTON_RIGHT, PKS_BUTTON_ACTION};
+    if (st->buttons != shown_buttons) {
+        shown_buttons = st->buttons;
+        for (int i = 0; i < 4; i++) {
+            if (st->buttons & masks[i])
+                lv_obj_add_style(pks_btn_lbl[i], &style_inv, 0);
+            else
+                lv_obj_remove_style(pks_btn_lbl[i], &style_inv, 0);
+        }
+    }
+
+    if ((int)st->led != shown_led) {
+        shown_led = st->led;
+        lv_obj_set_style_bg_opa(pks_led_obj, st->led ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    }
+
+    const char *state = st->save_failed ? "ERR" : !st->docked ? "OUT" : st->unsaved ? "SAVE" : "";
+    if (state != shown_state) {
+        shown_state = state;
+        lv_label_set_text_static(pks_state_lbl, state);
+    }
+    if (st->unsaved)
+        oled_update_last_action_time();
+}
+
+void gui_pocketstation(bool active) {
+    if (pocketstation_active == active)
+        return;
+    pocketstation_active = active;
+    input_flush();
+    wait_button_release = true;
+    if (active) {
+        remove_splash_version();
+        /* Free the menu page that was open before creating the screen */
+        ui_goto_screen(scr_main);
+        gui_menu_collect();
+        create_pocketstation_screen();
+        ui_goto_screen(scr_pocketstation);
+        lv_obj_add_flag(g_navbar, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        ui_state = UI_STATE_MAIN;
+        refresh_gui = true;
+        gui_menu_refresh_modes();
+        ui_goto_screen(scr_main);
+        lv_obj_del(scr_pocketstation);
+        scr_pocketstation = NULL;
+    }
+    oled_update_last_action_time();
+}
+#endif
+
 static void create_ui(void) {
     lv_style_init(&style_inv);
     lv_style_set_bg_opa(&style_inv, LV_OPA_COVER);
@@ -1305,6 +1492,13 @@ void gui_task(void) {
         mx4sio_force_update = false;
         if (!wait_button_release)
             input_update_display(g_navbar);
+        gui_tick();
+        return;
+    }
+#endif
+#if WITH_POCKETSTATION
+    if (pocketstation_active) {
+        update_pocketstation_screen();
         gui_tick();
         return;
     }

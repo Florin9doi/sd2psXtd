@@ -140,6 +140,9 @@ bool ps2_task(void) {
 #if WITH_GAMESTUDIO
             || (usb_mode == USB_MODE_UART && settings_get_gamestudio())
 #endif
+#if WITH_POCKETSTATION
+            || (usb_mode == USB_MODE_UART && settings_get_pocketstation())
+#endif
             )
         && (ps2_cardman_is_idle())
         && !ps2_history_tracker_needs_refresh())

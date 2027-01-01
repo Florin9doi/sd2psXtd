@@ -252,6 +252,9 @@ static void __no_inline_not_in_flash_func(mc_main)(void) {
 #if WITH_GAMESTUDIO
             || (usb_mode == USB_MODE_UART && settings_get_gamestudio())
 #endif
+#if WITH_POCKETSTATION
+            || (usb_mode == USB_MODE_UART && settings_get_pocketstation())
+#endif
             ) {
             log(LOG_TRACE, "Mode, variant or USB profile changed, exiting memcard core\n");
             return;

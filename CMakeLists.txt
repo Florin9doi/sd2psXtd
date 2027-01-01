@@ -15,6 +15,7 @@ option(SD2PSX_WITH_GUI   "Build SD2PSX with GUI support" ON)
 option(SD2PSX_WITH_LED   "Build SD2PSX with LED support" OFF)
 option(SD2PSX_WITH_MX4SIO "Build experimental MX4SIO mode" ON)
 option(SD2PSX_WITH_GAMESTUDIO "Build Datel Game Studio mode (needs PSRAM)" ON)
+option(SD2PSX_WITH_POCKETSTATION "Build PocketStation mode (needs PSRAM and the display)" ON)
 option(DEBUG_USB_UART "Activate UART over USB for debugging" OFF)
 
 # variants
@@ -26,6 +27,10 @@ endif()
 # The cartridge is held in PSRAM.
 if (NOT SD2PSX_WITH_PSRAM)
     set(SD2PSX_WITH_GAMESTUDIO OFF)
+endif()
+# The flash is held in PSRAM, the LCD needs the display.
+if (NOT SD2PSX_WITH_PSRAM OR NOT SD2PSX_WITH_GUI)
+    set(SD2PSX_WITH_POCKETSTATION OFF)
 endif()
 
 # set proper target name
@@ -100,6 +105,19 @@ if (SD2PSX_WITH_GAMESTUDIO)
     pico_generate_pio_header(${TARGET_NAME} ${CMAKE_CURRENT_BINARY_DIR}/gamestudio/gamestudio_spi.pio)
     set_source_files_properties(src/gamestudio/gs_bus.c PROPERTIES COMPILE_DEFINITIONS
         "PIN_PSX_ACK=${PIN_PSX_ACK};PIN_PSX_SEL=${PIN_PSX_SEL};PIN_PSX_CLK=${PIN_PSX_CLK};PIN_PSX_CMD=${PIN_PSX_CMD};PIN_PSX_DAT=${PIN_PSX_DAT}")
+endif()
+
+if (SD2PSX_WITH_POCKETSTATION)
+    target_sources(${TARGET_NAME} PRIVATE
+        src/pocketstation/pocketstation.c
+        src/pocketstation/pks_bus.c
+        src/pocketstation/pks.c)
+    configure_file(src/pocketstation/pocketstation_sio.pio ${CMAKE_CURRENT_BINARY_DIR}/pocketstation/pocketstation_sio.pio)
+    pico_generate_pio_header(${TARGET_NAME} ${CMAKE_CURRENT_BINARY_DIR}/pocketstation/pocketstation_sio.pio)
+    set_source_files_properties(src/pocketstation/pks_bus.c PROPERTIES COMPILE_DEFINITIONS
+        "PIN_PSX_ACK=${PIN_PSX_ACK};PIN_PSX_SEL=${PIN_PSX_SEL};PIN_PSX_CLK=${PIN_PSX_CLK};PIN_PSX_CMD=${PIN_PSX_CMD};PIN_PSX_DAT=${PIN_PSX_DAT}")
+    # The interpreter runs on Core 1 from RAM (see memmap_custom.ld)
+    set_source_files_properties(src/pocketstation/pks.c PROPERTIES COMPILE_OPTIONS "-O2")
 endif()
 
 target_link_libraries(${TARGET_NAME}
@@ -178,7 +196,8 @@ target_compile_definitions(sd2psx_common PUBLIC
                             USE_SPI_ARRAY_TRANSFER=1
                             WITH_DEVLINK=$<BOOL:${SD2PSX_WITH_DEVLINK}>
                             WITH_MX4SIO=$<BOOL:${SD2PSX_WITH_MX4SIO}>
-                            WITH_GAMESTUDIO=$<BOOL:${SD2PSX_WITH_GAMESTUDIO}>)
+                            WITH_GAMESTUDIO=$<BOOL:${SD2PSX_WITH_GAMESTUDIO}>
+                            WITH_POCKETSTATION=$<BOOL:${SD2PSX_WITH_POCKETSTATION}>)
 if (SD2PSX_WITH_PSRAM)
     target_compile_definitions(sd2psx_common PUBLIC "WITH_PSRAM=1")
     target_link_libraries(${TARGET_NAME} PRIVATE mce_psram)

@@ -13,6 +13,11 @@ void gui_mx4sio(bool active);
 void gui_mx4sio_status(uint32_t sectors, uint32_t blocks_read, uint32_t blocks_written,
                        uint32_t write_errors);
 #endif
+#if WITH_POCKETSTATION
+#include "pocketstation/pocketstation.h"
+void gui_pocketstation(bool active);
+void gui_pocketstation_status(const pocketstation_status_t *status);
+#endif
 #if WITH_GAMESTUDIO
 #include "gamestudio/gamestudio.h"
 void gui_gamestudio(bool active);

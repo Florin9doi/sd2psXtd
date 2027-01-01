@@ -537,11 +537,27 @@ static void evt_gamestudio_start(lv_event_t *event) {
 }
 #endif
 
+#if WITH_POCKETSTATION
+/* Starts at once, like Game Studio. Not kept after a reboot. */
+static void evt_pocketstation_start(lv_event_t *event) {
+    lv_obj_t *label = lv_obj_get_child(lv_event_get_current_target(event), 0);
+    if (settings_get_usb_mode(true) != USB_MODE_UART ||
+        settings_get_usb_mode(false) != USB_MODE_UART)
+        lv_label_set_text_static(label, "  Set USB Normal");
+    else if (!sd_is_initialized())
+        lv_label_set_text_static(label, "  No SD card");
+    else {
+        lv_label_set_text_static(label, "  Starting...");
+        settings_set_pocketstation(true);
+    }
+}
+#endif
+
 static void build_mode(lv_obj_t *page) {
     int mode = settings_get_mode(false);
     create_choice(page, "PS1", mode == MODE_PS1, evt_switch_mode, MODE_PS1);
     create_choice(page, "PS2", mode == MODE_PS2, evt_switch_mode, MODE_PS2);
-#if WITH_MX4SIO || WITH_GAMESTUDIO
+#if WITH_MX4SIO || WITH_GAMESTUDIO || WITH_POCKETSTATION
     lv_obj_t *row;
 #endif
 #if WITH_MX4SIO
@@ -554,6 +570,11 @@ static void build_mode(lv_obj_t *page) {
     row = ui_menu_cont_create_nav(page);
     ui_label_create_grow(row, "  GameStudio");
     lv_obj_add_event_cb(row, evt_gamestudio_start, LV_EVENT_CLICKED, NULL);
+#endif
+#if WITH_POCKETSTATION
+    row = ui_menu_cont_create_nav(page);
+    ui_label_create_grow(row, "  PocketStation");
+    lv_obj_add_event_cb(row, evt_pocketstation_start, LV_EVENT_CLICKED, NULL);
 #endif
     /* In DevLink USB mode this selects the bus DevLink runs on. */
 }

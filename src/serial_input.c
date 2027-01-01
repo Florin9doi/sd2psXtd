@@ -15,6 +15,10 @@
 #if WITH_MX4SIO
 #include "mx4sio/mx4sio.h"
 #endif
+#if WITH_POCKETSTATION
+#include "pocketstation/pocketstation.h"
+#include "pocketstation/pks.h"
+#endif
 #if WITH_GAMESTUDIO
 #include "gamestudio/gamestudio.h"
 #endif
@@ -43,6 +47,10 @@ typedef enum {
     SERIAL_INPUT_CMD_RESET_TO_BOOTLOADER,
 #if WITH_MX4SIO
     SERIAL_INPUT_CMD_MX4SIO_MODE,
+#endif
+#if WITH_POCKETSTATION
+    SERIAL_INPUT_CMD_POCKETSTATION_MODE,
+    SERIAL_INPUT_CMD_PKS,
 #endif
 #if WITH_GAMESTUDIO
     SERIAL_INPUT_CMD_GAMESTUDIO_MODE,
@@ -107,6 +115,15 @@ static const char help_text[] =
 #if WITH_MX4SIO
     "  set mode mx4sio                     - Enter experimental read/write MX4SIO mode\n"
     "  set mode normal                     - Leave MX4SIO mode\n"
+#endif
+#if WITH_POCKETSTATION
+    "  set mode pocketstation              - PocketStation with its BIOS and flash from /PocketStation\n"
+    "                                        (leave with 'set mode normal', not kept after a reboot)\n"
+    "  pks [reset|dock|undock|screen]      - PocketStation: status, reset, slot, LCD as text\n"
+    "  pks time YYYY-MM-DD HH:MM:SS        - PocketStation: set its clock (misc/pks_time.py sends\n"
+    "                                        the PC's time)\n"
+    "  pks press <a|r|l|d|u...> [ms]       - PocketStation: press buttons (Action, Right, Left,\n"
+    "                                        Down, Up)\n"
 #endif
 #if WITH_GAMESTUDIO
     "  set mode gamestudio                 - GB cartridge adapter for the Datel Game Studio disc\n"
@@ -309,6 +326,49 @@ static void cmd_ls(const char* path) {
     printf("Total: %d%s\n", count, (count >= SERIAL_INPUT_LS_MAX) ? " (truncated)" : "");
 }
 
+#if WITH_POCKETSTATION
+static void cmd_pks(const serial_input_cmd_data_t* cmd_data) {
+    const char* sub = cmd_data->path;
+    if (strcmp(sub, "reset") == 0) {
+        pocketstation_reset();
+        printf("PocketStation: reset\n");
+    } else if (strncmp(sub, "time ", 5) == 0) {
+        int t[6] = {-1, -1, -1, -1, -1, -1};
+        sscanf(sub + 5, "%d %d %d %d %d %d", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5]);
+        switch (pocketstation_set_time(t[0], t[1], t[2], t[3], t[4], t[5])) {
+            case PKS_TIME_OK:
+                printf("PocketStation: clock set to %04d-%02d-%02d %02d:%02d:%02d\n", t[0], t[1], t[2], t[3], t[4], t[5]);
+                break;
+            case PKS_TIME_INVALID: printf("PocketStation: invalid date or time\n"); break;
+            case PKS_TIME_NOT_RUNNING: printf("PocketStation: not running\n"); break;
+            case PKS_TIME_REFUSED: printf("PocketStation: the kernel refused the clock setting\n"); break;
+            default: printf("PocketStation: clock setting still queued\n"); break;
+        }
+    } else if (strcmp(sub, "bench") == 0) {
+        pocketstation_bench();
+        printf("PocketStation: benchmark started, see 'pks' in a few seconds\n");
+    } else if (strcmp(sub, "dock") == 0 || strcmp(sub, "undock") == 0) {
+        pocketstation_set_docked(sub[0] == 'd');
+    } else if (strcmp(sub, "press") == 0) {
+        pocketstation_press((uint8_t)cmd_data->idx, (uint32_t)cmd_data->channel);
+        printf("PocketStation: buttons %02X for %d ms\n", cmd_data->idx, cmd_data->channel);
+    } else if (strcmp(sub, "screen") == 0) {
+        pocketstation_status_t st;
+        pocketstation_get_status(&st);
+        printf("LCD %s, LED %s\n", st.lcd_on ? "on" : "off", st.led ? "on" : "off");
+        char line[34];
+        for (int y = 0; y < 32; y++) {
+            for (int x = 0; x < 32; x++)
+                line[x] = ((st.rows[y] >> x) & 1) ? '#' : '.';
+            line[32] = '\0';
+            printf("%s\n", line);
+        }
+    } else {
+        pocketstation_print_status();
+    }
+}
+#endif
+
 static void parse_command(char* input, serial_input_cmd_data_t* cmd_data) {
     char* argv[SERIAL_INPUT_MAX_ARGS];
     int argc;
@@ -344,6 +404,50 @@ static void parse_command(char* input, serial_input_cmd_data_t* cmd_data) {
         return;
     }
 
+#if WITH_POCKETSTATION
+    if (strcmp(argv[0], "pks") == 0) {
+        static const char buttons[] = "arldu"; /* bit order of PKS_BUTTON_* */
+        cmd_data->cmd = SERIAL_INPUT_CMD_PKS;
+        cmd_data->idx = 0;
+        cmd_data->channel = 200;
+        if (argc == 1) {
+            snprintf(cmd_data->path, sizeof(cmd_data->path), "status");
+        } else if (argc == 2 && (strcmp(argv[1], "reset") == 0 || strcmp(argv[1], "dock") == 0 ||
+                                 strcmp(argv[1], "undock") == 0 || strcmp(argv[1], "screen") == 0 ||
+                                 strcmp(argv[1], "bench") == 0)) {
+            snprintf(cmd_data->path, sizeof(cmd_data->path), "%s", argv[1]);
+        } else if (argc == 4 && strcmp(argv[1], "time") == 0) {
+            int y, mo, d, h, mi, sec;
+            char extra;
+            if (sscanf(argv[2], "%d-%d-%d%c", &y, &mo, &d, &extra) != 3 ||
+                sscanf(argv[3], "%d:%d:%d%c", &h, &mi, &sec, &extra) != 3) {
+                cmd_data->cmd = SERIAL_INPUT_CMD_INVALID;
+                cmd_data->error = "Usage: pks time YYYY-MM-DD HH:MM:SS";
+            } else {
+                snprintf(cmd_data->path, sizeof(cmd_data->path), "time %d %d %d %d %d %d", y, mo, d, h, mi, sec);
+            }
+        } else if ((argc == 3 || argc == 4) && strcmp(argv[1], "press") == 0) {
+            snprintf(cmd_data->path, sizeof(cmd_data->path), "press");
+            for (const char *c = argv[2]; *c; c++) {
+                const char *pos = strchr(buttons, *c);
+                if (pos)
+                    cmd_data->idx |= 1 << (pos - buttons);
+                else
+                    cmd_data->idx = -1000;
+            }
+            if (argc == 4)
+                cmd_data->channel = atoi(argv[3]);
+            if (cmd_data->idx <= 0 || cmd_data->channel <= 0 || cmd_data->channel > 10000) {
+                cmd_data->cmd = SERIAL_INPUT_CMD_INVALID;
+                cmd_data->error = "Usage: pks press <a|r|l|d|u...> [ms]";
+            }
+        } else {
+            cmd_data->cmd = SERIAL_INPUT_CMD_INVALID;
+            cmd_data->error = "Usage: pks [reset|dock|undock|screen|press <buttons> [ms]]";
+        }
+        return;
+    }
+#endif
     if ((argc == 1) && (strcmp(argv[0], "help") == 0)) {
         cmd_data->cmd = SERIAL_INPUT_CMD_HELP;
     } else if ((argc == 1) && (strcmp(argv[0], "version") == 0)) {
@@ -420,6 +524,11 @@ static void parse_command(char* input, serial_input_cmd_data_t* cmd_data) {
             cmd_data->cmd = SERIAL_INPUT_CMD_MX4SIO_MODE;
         } else
 #endif
+#if WITH_POCKETSTATION
+        if (strcmp(argv[2], "pocketstation") == 0) {
+            cmd_data->cmd = SERIAL_INPUT_CMD_POCKETSTATION_MODE;
+        } else
+#endif
 #if WITH_GAMESTUDIO
         if (strcmp(argv[2], "gamestudio") == 0) {
             cmd_data->cmd = SERIAL_INPUT_CMD_GAMESTUDIO_MODE;
@@ -446,6 +555,9 @@ static void parse_command(char* input, serial_input_cmd_data_t* cmd_data) {
 #endif
 #if WITH_GAMESTUDIO
                               ", gamestudio"
+#endif
+#if WITH_POCKETSTATION
+                              ", pocketstation"
 #endif
                               ;
         }
@@ -511,6 +623,32 @@ static void execute_command(const serial_input_cmd_data_t* cmd_data) {
         }
     } else if (cmd_data->cmd == SERIAL_INPUT_CMD_CART) {
         printf("Use set mode gamestudio first\n");
+        return;
+    }
+#endif
+#if WITH_POCKETSTATION
+    if (pocketstation_is_running() || (settings_get_pocketstation() && settings_get_usb_mode(true) == USB_MODE_UART)) {
+        switch (cmd_data->cmd) {
+            case SERIAL_INPUT_CMD_NONE:
+            case SERIAL_INPUT_CMD_INVALID:
+            case SERIAL_INPUT_CMD_HELP:
+            case SERIAL_INPUT_CMD_VERSION:
+            case SERIAL_INPUT_CMD_NORMAL_MODE:
+            case SERIAL_INPUT_CMD_MASS_MODE:
+            case SERIAL_INPUT_CMD_PS1_MODE:
+            case SERIAL_INPUT_CMD_PS2_MODE:
+            case SERIAL_INPUT_CMD_PKS:
+            case SERIAL_INPUT_CMD_LS:
+            case SERIAL_INPUT_CMD_STAT:
+            case SERIAL_INPUT_CMD_RESET:
+            case SERIAL_INPUT_CMD_RESET_TO_BOOTLOADER:
+                break;
+            default:
+                printf("Not available in PocketStation mode; leave it with 'set mode normal'\n");
+                return;
+        }
+    } else if (cmd_data->cmd == SERIAL_INPUT_CMD_PKS) {
+        printf("Use set mode pocketstation first\n");
         return;
     }
 #endif
@@ -640,6 +778,19 @@ static void execute_command(const serial_input_cmd_data_t* cmd_data) {
             settings_set_mx4sio(true);
             break;
 #endif
+#if WITH_POCKETSTATION
+        case SERIAL_INPUT_CMD_POCKETSTATION_MODE:
+            if (settings_get_usb_mode(true) != USB_MODE_UART) {
+                printf("Use set mode normal before entering PocketStation mode\n");
+                break;
+            }
+            printf("Entering PocketStation mode\n");
+            settings_set_pocketstation(true);
+            break;
+        case SERIAL_INPUT_CMD_PKS:
+            cmd_pks(cmd_data);
+            break;
+#endif
 #if WITH_GAMESTUDIO
         case SERIAL_INPUT_CMD_GAMESTUDIO_MODE:
             if (settings_get_usb_mode(true) != USB_MODE_UART) {
@@ -655,6 +806,12 @@ static void execute_command(const serial_input_cmd_data_t* cmd_data) {
             break;
 #endif
         case SERIAL_INPUT_CMD_PS1_MODE:
+#if WITH_POCKETSTATION
+            if (settings_get_pocketstation()) {
+                settings_set_pocketstation(false);
+                printf("Leaving PocketStation mode\n");
+            }
+#endif
             printf("Set Mode: PS1\n");
             settings_set_mode(MODE_PS1);
             #if WITH_GUI
@@ -662,6 +819,12 @@ static void execute_command(const serial_input_cmd_data_t* cmd_data) {
             #endif
             break;
         case SERIAL_INPUT_CMD_PS2_MODE:
+#if WITH_POCKETSTATION
+            if (settings_get_pocketstation()) {
+                settings_set_pocketstation(false);
+                printf("Leaving PocketStation mode\n");
+            }
+#endif
             printf("Set Mode: PS2\n");
             settings_set_mode(MODE_PS2);
             #if WITH_GUI
@@ -673,6 +836,13 @@ static void execute_command(const serial_input_cmd_data_t* cmd_data) {
             if (mx4sio_is_running() || (settings_get_mx4sio() && settings_get_usb_mode(true) == USB_MODE_UART)) {
                 settings_set_mx4sio(false);
                 printf("Leaving MX4SIO mode\n");
+                break;
+            }
+#endif
+#if WITH_POCKETSTATION
+            if (pocketstation_is_running() || (settings_get_pocketstation() && settings_get_usb_mode(true) == USB_MODE_UART)) {
+                settings_set_pocketstation(false);
+                printf("Leaving PocketStation mode\n");
                 break;
             }
 #endif

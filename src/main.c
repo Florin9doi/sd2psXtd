@@ -31,6 +31,9 @@
 #if WITH_GAMESTUDIO
 #include "gamestudio/gamestudio.h"
 #endif
+#if WITH_POCKETSTATION
+#include "pocketstation/pocketstation.h"
+#endif
 #include "settings.h"
 #include "usb/usb_session.h"
 #include "usb/usb_storage.h"
@@ -184,6 +187,10 @@ static void mx4sio_deinit(void) {
 }
 static const run_mode_t run_mode_mx4sio = {"MX4SIO", mx4sio_init, mx4sio_runnable, mx4sio_deinit};
 #endif
+#if WITH_POCKETSTATION
+static const run_mode_t run_mode_pocketstation = {"PocketStation", pocketstation_init, pocketstation_task,
+                                                  pocketstation_deinit};
+#endif
 #if WITH_GAMESTUDIO
 static const run_mode_t run_mode_gamestudio = {"Game Studio", gamestudio_init, gamestudio_task, gamestudio_deinit};
 #endif
@@ -195,6 +202,10 @@ static const run_mode_t *select_run_mode(int usb_mode) {
 #if WITH_GAMESTUDIO
     if (usb_mode == USB_MODE_UART && settings_get_gamestudio())
         return &run_mode_gamestudio;
+#endif
+#if WITH_POCKETSTATION
+    if (usb_mode == USB_MODE_UART && settings_get_pocketstation())
+        return &run_mode_pocketstation;
 #endif
     switch (usb_mode) {
         case USB_MODE_MASS: return &run_mode_storage;

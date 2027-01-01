@@ -13,6 +13,9 @@ typedef struct {
     bool gamestudio;       /* Saved Game Studio mode requested */
     int cart_step;         /* last gamestudio_step() */
 #endif
+#if WITH_POCKETSTATION
+    bool pocketstation;    /* PocketStation mode requested */
+#endif
     int variant;           /* PS2_VARIANT_* */
     int magicgate;         /* 0 = no CIV deployed */
     uint32_t card_size;    /* PS2 card size in bytes */
