@@ -1179,11 +1179,11 @@ void gui_gamestudio(bool active) {
 
 #if WITH_POCKETSTATION
 /* The 32x32 LCD at twice its size in the middle, hints for the buttons left
- * and right of it. Black pixels of the LCD are lit. */
+ * and right of it. It is shown inverted, like the real one: black pixels of
+ * the LCD are dark on a lit background, with a lit 1 pixel border. */
 #define PKS_SCALE 2
 #define PKS_IMG_SIZE (32 * PKS_SCALE)
-/* The image has a byte of margin on both sides for the dotted lines that
- * frame the LCD (LVGL skips 1-pixel-wide images) */
+/* The image has a byte of margin on both sides, for the border */
 #define PKS_IMG_X (32 - 8)
 #define PKS_IMG_W (PKS_IMG_SIZE + 16)
 #define PKS_IMG_STRIDE (PKS_IMG_W / 8)
@@ -1395,12 +1395,6 @@ static void create_pocketstation_screen(void) {
     memset(pks_img_data, 0, sizeof(pks_img_data));
     pks_img_data[3] = 0xFF;
     memset(&pks_img_data[4], 0xFF, 4);
-    /* Dotted lines at x = 29 and x = 98, a big LCD pixel away from it,
-     * every other row */
-    for (int y = 0; y < PKS_IMG_SIZE; y += 2) {
-        pks_img_data[8 + y * PKS_IMG_STRIDE] = 0x01 << PKS_SCALE;
-        pks_img_data[8 + y * PKS_IMG_STRIDE + PKS_IMG_STRIDE - 1] = 0x80 >> PKS_SCALE;
-    }
     pks_lcd_img = lv_img_create(scr_pocketstation);
     lv_img_set_src(pks_lcd_img, &pks_img_dsc);
     lv_obj_set_pos(pks_lcd_img, PKS_IMG_X, 0);
@@ -1464,10 +1458,15 @@ static void update_pocketstation_screen(void) {
                 for (int i = 0; i < 4; i++)
                     if ((row >> (x + i)) & 1)
                         v |= (uint8_t)(0xC0u >> (i * 2));
-                line[x / 4] = v;
+                line[x / 4] = (uint8_t)~v; /* shown inverted: lit background */
             }
-            for (int r = 0; r < PKS_SCALE; r++)
-                memcpy(&bits[(y * PKS_SCALE + r) * PKS_IMG_STRIDE + 1], line, sizeof(line));
+            for (int r = 0; r < PKS_SCALE; r++) {
+                uint8_t *out = &bits[(y * PKS_SCALE + r) * PKS_IMG_STRIDE];
+                memcpy(&out[1], line, sizeof(line));
+                /* and a lit 1 pixel border left and right of it */
+                out[0] |= 0x01;
+                out[PKS_IMG_STRIDE - 1] |= 0x80;
+            }
         }
         lv_obj_invalidate(pks_lcd_img);
     }

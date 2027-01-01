@@ -34,7 +34,7 @@ Put the files in the folder `PocketStation` on the SD card. The mode creates the
 | --- | --- | --- |
 | <img src="images/gui/pocketstation-menu.png" width="256" alt="Boot Mode menu with PocketStation selected"> | <img src="images/gui/pocketstation-active.png" width="256" alt="PocketStation screen with the clock on the LCD"> | <img src="images/gui/pocketstation-led.png" width="256" alt="PocketStation screen with the LED on and the Action button highlighted"> |
 
-The LCD is shown at twice its size in the middle of the display. The side strips show:
+The LCD is shown at twice its size in the middle of the display, inverted like the real one: dark pixels on a lit background. The side strips show:
 
 - top left: a PocketStation
 - top right: the red LED, filled while it is on, and next to it a PS1 memory card while the PocketStation is in the slot, or a handheld while it is out of it
