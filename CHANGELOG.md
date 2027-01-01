@@ -5,7 +5,7 @@
 ### Features
 
 - Added the experimental Datel Game Studio mode. The device replaces the GB cartridge adapter of the disc, with cartridges and saves on the SD card. Select it with **Boot Mode → GameStudio** or `set mode gamestudio`. It is included in the SD2PSX firmware only.
-- Added the experimental PocketStation mode. The device becomes a PocketStation running its own BIOS, with its flash on the SD card and its LCD on the display. Select it with **Boot Mode → PocketStation** or `set mode pocketstation`; it is not kept after a reboot. Scripts in `misc/` set its clock, use the keyboard as its buttons, or control it through a PS3 Memory Card Adaptor. It is included in the SD2PSX firmware only.
+- Added the experimental PocketStation mode. The device becomes a PocketStation running its own BIOS, with its flash on the SD card and its LCD on the display. Select it with **Boot Mode → PocketStation** or `set mode pocketstation`, and leave it by holding both buttons for 10 seconds or with `set mode normal`. Scripts in `misc/` set its clock, use the keyboard as its buttons, or control it through a PS3 Memory Card Adaptor. It is included in the SD2PSX firmware only.
 
 ### Fixes
 

@@ -4,16 +4,16 @@
  * PocketStation mode: sd2psx becomes a PocketStation (SCPH-4000) in the
  * memory card slot. Its own BIOS runs on an emulated ARM7 (pks.c) and answers
  * the console, its LCD is shown on the display. Needs PSRAM, which holds the
- * flash, and the display. Not persistent: the device starts normally again
- * after a power cycle.
+ * flash, and the display.
  *
  *   /PocketStation/J110.bin, J061.bin or BIOS.bin   the BIOS (16 KB)
  *   /PocketStation/PocketStation.mcr                its flash, a PS1 memory
  *                                                   card image (created empty)
  *
- * Buttons: tap L/R = Left/Right, hold L = Down, hold R = Action (Up is not
- * mapped). Both held for 8 s takes it out of the slot or puts it back.
- * No sound. Core 0 only.
+ * Buttons: tap L/R = Left/Right, hold R = Action, hold R + tap L = Up,
+ * hold L + tap R = Down, L alone for 5 s = out of the slot or back in, both
+ * for 5-10 s = reset, both for 10 s = leave the mode (see buttons_task()).
+ * The mode is kept after a reboot, like Game Studio. No sound. Core 0 only.
  */
 
 #include <stdbool.h>
@@ -53,8 +53,14 @@ typedef struct {
     bool save_failed;
     uint8_t buttons;        /* as sent to the PocketStation */
     uint8_t held;           /* physical buttons: bit 0 L, bit 1 R */
+    uint8_t combo;          /* POCKETSTATION_COMBO_*: what letting go does */
     uint32_t screen_version;
     const uint32_t *rows;   /* 32 rows, bit 0 = left pixel, 1 = black */
 } pocketstation_status_t;
+
+enum {
+    POCKETSTATION_COMBO_NONE,
+    POCKETSTATION_COMBO_RESET, /* both held 5-10 s: letting go resets */
+};
 
 void pocketstation_get_status(pocketstation_status_t *status);

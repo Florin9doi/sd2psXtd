@@ -538,7 +538,7 @@ static void evt_gamestudio_start(lv_event_t *event) {
 #endif
 
 #if WITH_POCKETSTATION
-/* Starts at once, like Game Studio. Not kept after a reboot. */
+/* Starts at once and is kept after a reboot, like Game Studio. */
 static void evt_pocketstation_start(lv_event_t *event) {
     lv_obj_t *label = lv_obj_get_child(lv_event_get_current_target(event), 0);
     if (settings_get_usb_mode(true) != USB_MODE_UART ||

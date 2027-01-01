@@ -72,7 +72,8 @@ static bool mx4sio_force_update;
 static bool pocketstation_active;
 /* Only exists while the mode is active */
 static lv_obj_t *scr_pocketstation, *pks_lcd_img, *pks_error_lbl, *pks_led_obj, *pks_state_lbl;
-static lv_obj_t *pks_btn_lbl[4]; /* Left, Down, Right, Action */
+#define PKS_HINTS 8
+static lv_obj_t *pks_hint_img[PKS_HINTS], *pks_dock_img;
 static pocketstation_status_t pocketstation_status;
 #endif
 #if WITH_GAMESTUDIO
@@ -1196,13 +1197,189 @@ static const lv_img_dsc_t pks_img_dsc = {
 /* 16x18 outline of a PocketStation: screen, cross pad, round button */
 static const uint8_t pks_icon_data[8 + 18 * 2] = {
     0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, /* palette: background, lit */
-    0x1F, 0xF8, 0x20, 0x04, 0x40, 0x02, 0x4F, 0xF2, 0x48, 0x12, 0x48, 0x12, 0x48, 0x12, 0x48, 0x12, 0x48, 0x12, 0x4F, 0xF2, 0x40, 0x02, 0x44, 0x1A, 0x4E, 0x7A, 0x44, 0x1A, 0x40, 0x02, 0x40, 0x02, 0x20, 0x04, 0x1F, 0xF8,
+    0x1F, 0xF8, 0x20, 0x04, 0x4F, 0xF2, 0x48, 0x12, 0x48, 0x12, 0x48, 0x12, 0x48, 0x12, 0x48, 0x12, 0x4F, 0xF2, 0x60, 0x06, 0x5F, 0xFA, 0x40, 0x02, 0x46, 0x1A, 0x59, 0x9A, 0x46, 0x02, 0x40, 0x02, 0x20, 0x04, 0x1F, 0xF8
 };
 static const lv_img_dsc_t pks_icon_dsc = {
     .header = {.cf = LV_IMG_CF_INDEXED_1BIT, .always_zero = 0, .w = 16, .h = 18},
     .data_size = sizeof(pks_icon_data),
     .data = pks_icon_data,
 };
+
+/* The red LED, 11x11: a ring when off, lit with a highlight when on */
+static const uint8_t pks_led_off_data[8 + 11 * 2] = {
+    0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, /* palette: background, lit */
+    0x1F, 0x00, 0x20, 0x80, 0x40, 0x40, 0x80, 0x20, 0x80, 0x20, 0x80, 0x20,
+    0x80, 0x20, 0x80, 0x20, 0x40, 0x40, 0x20, 0x80, 0x1F, 0x00,
+};
+static const uint8_t pks_led_on_data[8 + 11 * 2] = {
+    0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, /* palette: background, lit */
+    0x1F, 0x00, 0x3F, 0x80, 0x73, 0xC0, 0xEF, 0xE0, 0xDF, 0xE0, 0xDF, 0xE0,
+    0xFF, 0xE0, 0xFF, 0xE0, 0x7F, 0xC0, 0x3F, 0x80, 0x1F, 0x00,
+};
+static const lv_img_dsc_t pks_led_off_dsc = {
+    .header = {.cf = LV_IMG_CF_INDEXED_1BIT, .always_zero = 0, .w = 11, .h = 11},
+    .data_size = sizeof(pks_led_off_data),
+    .data = pks_led_off_data,
+};
+static const lv_img_dsc_t pks_led_on_dsc = {
+    .header = {.cf = LV_IMG_CF_INDEXED_1BIT, .always_zero = 0, .w = 11, .h = 11},
+    .data_size = sizeof(pks_led_on_data),
+    .data = pks_led_on_data,
+};
+
+/* Button hints, hand drawn: the L and R buttons (a letter = tap, in a lit box
+ * = hold, one box with both = hold both), the seconds to hold them, and what
+ * it does. x, y is the top left of the 1 pixel margin around the art, which
+ * is shown inverted while the button is sent. At most 27 pixels wide. */
+#define PKS_HINT_H 7
+#define PKS_HINT_MAX_W 27
+#define PKS_HINT_STRIDE ((PKS_HINT_MAX_W + 2 + 7) / 8)
+static const struct {
+    int x, y;
+    uint8_t button; /* PKS_BUTTON_*, 0 = a combo, not a button */
+    const char *art[PKS_HINT_H];
+} pks_hints[PKS_HINTS] = {
+    {0, 55, PKS_BUTTON_LEFT, { /* tap L: Left */
+        "........................#",
+        "#......................##",
+        "#.....................###",
+        "#....................####",
+        "#.....................###",
+        "###....................##",
+        "........................#",
+    }},
+    {0, 47, PKS_BUTTON_UP, { /* hold both, tap L: Up */
+        "#########.................",
+        "#.###..##.....#...........",
+        "#.###.#.#..#..#.......#...",
+        "#.###..##.###.#......###..",
+        "#.###.#.#..#..#.....#####.",
+        "#...#.#.#.....###..#######",
+        "#########.................",
+    }},
+    {0, 39, 0, { /* hold L 5 s: in or out of the slot */
+        "#####...............#.....",
+        "#.###........###...###..#.",
+        "#.###........#......#...#.",
+        "#.###........##.....#...#.",
+        "#.###..........#....#...#.",
+        "#...#........##.....#..###",
+        "#####...................#.",
+    }},
+    {0, 31, 0, { /* hold both 10 s: leave */
+        "#########..........####...",
+        "#.###..##..#.###...##.....",
+        "#.###.#.#.##.#.#...#.#....",
+        "#.###..##..#.#.#...#..#...",
+        "#.###.#.#..#.#.#.......#..",
+        "#...#.#.#..#.###........#.",
+        "#########................#",
+    }},
+    {0, 23, 0, { /* hold both 5 s: reset */
+        "#########............###.#",
+        "#.###..##....###....#...##",
+        "#.###.#.#....#.....#...###",
+        "#.###..##....##....#......",
+        "#.###.#.#......#...#.....#",
+        "#...#.#.#....##.....#...#.",
+        "#########............###..",
+    }},
+    {101, 55, PKS_BUTTON_RIGHT, { /* tap R: Right */
+        "#..........",
+        "##.....##..",
+        "###....#.#.",
+        "####...##..",
+        "###....#.#.",
+        "##.....#.#.",
+        "#..........",
+    }},
+    {100, 47, PKS_BUTTON_DOWN, { /* hold both, tap R: Down */
+        "........#########........",
+        "#######.#.###..##.....##.",
+        ".#####..#.###.#.#..#..#.#",
+        "..###...#.###..##.###.##.",
+        "...#....#.###.#.#..#..#.#",
+        "........#...#.#.#.....#.#",
+        "........#########........",
+    }},
+    {100, 39, PKS_BUTTON_ACTION, { /* hold R: Action */
+        "..###...#####",
+        ".#...#..#..##",
+        "#.....#.#.#.#",
+        "#..#..#.#..##",
+        "#.....#.#.#.#",
+        ".#...#..#.#.#",
+        "..###...#####",
+    }},
+};
+/* [hint][0 = normal, 1 = inverted], built from the art */
+static uint8_t pks_hint_data[PKS_HINTS][2][8 + PKS_HINT_STRIDE * (PKS_HINT_H + 2)];
+static lv_img_dsc_t pks_hint_dsc[PKS_HINTS][2];
+
+/* Top right next to the LED: in the slot, a PS1 memory card; out of it, a
+ * handheld */
+#define PKS_DOCK_SIZE 11
+static const char *const pks_docked_art[PKS_DOCK_SIZE] = { /* PS1 memory card */
+    "###########",
+    "#....#....#",
+    "#..#####..#",
+    "#.........#",
+    "#.........#",
+    "#.........#",
+    "#.#######.#",
+    "#.#######.#",
+    "#.#######.#",
+    "#.........#",
+    ".#########.",
+};
+static const char *const pks_undocked_art[PKS_DOCK_SIZE] = { /* handheld */
+    ".#########.",
+    "#.........#",
+    "#..#####..#",
+    "#..#####..#",
+    "#..#####..#",
+    "#.........#",
+    "#..#...##.#",
+    "#.#.#..##.#",
+    "#..#......#",
+    "#.........#",
+    ".#########.",
+};
+static uint8_t pks_dock_data[2][8 + 2 * PKS_DOCK_SIZE];
+static lv_img_dsc_t pks_dock_dsc[2]; /* [0] out of the slot, [1] in it */
+
+/* A 1-bit image from '#'/'.' rows, with a margin. Normal: the background is
+ * transparent, so that a neighbour's inverted margin shows through it.
+ * Inverted: a lit background with dark art. */
+static void pks_build_art(const char *const *art, int rows, int margin, bool inverted, uint8_t *d,
+                          lv_img_dsc_t *dsc) {
+    const int w = (int)strlen(art[0]) + 2 * margin, h = rows + 2 * margin;
+    const int stride = (w + 7) / 8;
+    memset(d, 0, (size_t)(8 + stride * h));
+    d[3] = inverted ? 0xFF : 0x00; /* palette (BGRA): 0 = background, 1 = lit */
+    memset(&d[4], 0xFF, 4);
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            const int ay = y - margin, ax = x - margin;
+            const bool lit = ay >= 0 && ay < rows && ax >= 0 && ax < w - 2 * margin && art[ay][ax] == '#';
+            if (lit != inverted)
+                d[8 + y * stride + x / 8] |= (uint8_t)(0x80u >> (x % 8));
+        }
+    }
+    *dsc = (lv_img_dsc_t){
+        .header = {.cf = LV_IMG_CF_INDEXED_1BIT, .always_zero = 0, .w = (uint32_t)w, .h = (uint32_t)h},
+        .data_size = (uint32_t)(8 + stride * h),
+        .data = d,
+    };
+}
+
+static void pks_build_hints(void) {
+    for (int i = 0; i < PKS_HINTS; i++)
+        for (int inv = 0; inv < 2; inv++)
+            pks_build_art(pks_hints[i].art, PKS_HINT_H, 1, inv != 0, pks_hint_data[i][inv], &pks_hint_dsc[i][inv]);
+    pks_build_art(pks_undocked_art, PKS_DOCK_SIZE, 0, false, pks_dock_data[0], &pks_dock_dsc[0]);
+    pks_build_art(pks_docked_art, PKS_DOCK_SIZE, 0, false, pks_dock_data[1], &pks_dock_dsc[1]);
+}
 
 static lv_obj_t *pks_caption(int x, int y, const char *text) {
     lv_obj_t *label = ui_label_create_at(scr_pocketstation, x, y, text);
@@ -1236,30 +1413,26 @@ static void create_pocketstation_screen(void) {
     /* Top left: a PocketStation */
     lv_obj_t *icon = lv_img_create(scr_pocketstation);
     lv_img_set_src(icon, &pks_icon_dsc);
-    lv_obj_set_pos(icon, 8, 3);
+    lv_obj_set_pos(icon, 7, 3);
 
-    /* Top right: the red LED, below it out of the slot / saving */
-    pks_led_obj = lv_obj_create(scr_pocketstation);
-    lv_obj_remove_style_all(pks_led_obj);
-    lv_obj_clear_flag(pks_led_obj, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(pks_led_obj, 7, 7);
-    lv_obj_set_pos(pks_led_obj, right + 12, 4);
-    lv_obj_set_style_radius(pks_led_obj, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(pks_led_obj, 1, 0);
-    lv_obj_set_style_border_color(pks_led_obj, COLOR_FG, 0);
-    lv_obj_set_style_bg_color(pks_led_obj, COLOR_FG, 0);
-    lv_obj_set_style_bg_opa(pks_led_obj, LV_OPA_TRANSP, 0);
-    pks_state_lbl = pks_caption(right + 6, 15, "");
+    /* Top right: the red LED and in or out of the slot, below them saving */
+    pks_build_hints();
+    pks_led_obj = lv_img_create(scr_pocketstation);
+    lv_img_set_src(pks_led_obj, &pks_led_off_dsc);
+    lv_obj_set_pos(pks_led_obj, right + 5, 3);
+    pks_dock_img = lv_img_create(scr_pocketstation);
+    lv_img_set_src(pks_dock_img, &pks_dock_dsc[1]);
+    lv_obj_set_pos(pks_dock_img, right + 19, 3);
+    /* Centred in the strip, under the LED and the slot icon */
+    pks_state_lbl = pks_caption(right + 3, 16, "");
+    lv_obj_set_width(pks_state_lbl, 128 - (right + 3));
+    lv_obj_set_style_text_align(pks_state_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
-    /* Middle: hold L = Down, hold R = Action. Bottom: tap = Left / Right */
-    pks_caption(6, 27, "HOLD");
-    pks_btn_lbl[1] = ui_label_create_at(scr_pocketstation, 12, 34, "v");
-    pks_caption(right + 7, 27, "HOLD");
-    pks_btn_lbl[3] = ui_label_create_at(scr_pocketstation, right + 12, 34, "o");
-    pks_caption(8, 47, "TAP");
-    pks_btn_lbl[0] = ui_label_create_at(scr_pocketstation, 12, 54, "<");
-    pks_caption(right + 9, 47, "TAP");
-    pks_btn_lbl[2] = ui_label_create_at(scr_pocketstation, right + 12, 54, ">");
+    for (int i = 0; i < PKS_HINTS; i++) {
+        pks_hint_img[i] = lv_img_create(scr_pocketstation);
+        lv_img_set_src(pks_hint_img[i], &pks_hint_dsc[i][0]);
+        lv_obj_set_pos(pks_hint_img[i], pks_hints[i].x, pks_hints[i].y);
+    }
 }
 
 void gui_pocketstation_status(const pocketstation_status_t *status) {
@@ -1299,23 +1472,26 @@ static void update_pocketstation_screen(void) {
         lv_obj_invalidate(pks_lcd_img);
     }
 
-    static const uint8_t masks[4] = {PKS_BUTTON_LEFT, PKS_BUTTON_DOWN, PKS_BUTTON_RIGHT, PKS_BUTTON_ACTION};
     if (st->buttons != shown_buttons) {
         shown_buttons = st->buttons;
-        for (int i = 0; i < 4; i++) {
-            if (st->buttons & masks[i])
-                lv_obj_add_style(pks_btn_lbl[i], &style_inv, 0);
-            else
-                lv_obj_remove_style(pks_btn_lbl[i], &style_inv, 0);
+        for (int i = 0; i < PKS_HINTS; i++) {
+            lv_img_set_src(pks_hint_img[i], &pks_hint_dsc[i][(st->buttons & pks_hints[i].button) ? 1 : 0]);
         }
     }
 
     if ((int)st->led != shown_led) {
         shown_led = st->led;
-        lv_obj_set_style_bg_opa(pks_led_obj, st->led ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_img_set_src(pks_led_obj, st->led ? &pks_led_on_dsc : &pks_led_off_dsc);
     }
 
-    const char *state = st->save_failed ? "ERR" : !st->docked ? "OUT" : st->unsaved ? "SAVE" : "";
+    static int shown_docked = -1;
+    if ((int)st->docked != shown_docked) {
+        shown_docked = st->docked;
+        lv_img_set_src(pks_dock_img, &pks_dock_dsc[st->docked ? 1 : 0]);
+    }
+
+    const char *state = st->combo == POCKETSTATION_COMBO_RESET ? "RESET"
+                        : st->save_failed ? "ERR" : st->unsaved ? "SAVE" : "";
     if (state != shown_state) {
         shown_state = state;
         lv_label_set_text_static(pks_state_lbl, state);

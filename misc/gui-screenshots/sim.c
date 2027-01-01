@@ -181,8 +181,14 @@ int main(int argc, char **argv) {
     gui_pocketstation_status(&status);
     step(300);
     shot("pocketstation-saving");
-    status.buttons = 0;
+    status.buttons = PKS_BUTTON_UP;
     status.unsaved = false;
+    status.combo = POCKETSTATION_COMBO_RESET;
+    gui_pocketstation_status(&status);
+    step(300);
+    shot("pocketstation-reset");
+    status.buttons = 0;
+    status.combo = POCKETSTATION_COMBO_NONE;
     status.docked = false;
     gui_pocketstation_status(&status);
     step(300);

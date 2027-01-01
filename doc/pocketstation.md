@@ -15,14 +15,20 @@ Put the files in the folder `PocketStation` on the SD card. The mode creates the
 
 ## Use
 
-1. Set **USB Mode → Normal**, then select **Boot Mode → PocketStation**. Over USB serial, use `set mode pocketstation`.
+1. Set **USB Mode → Normal**, then select **Boot Mode → PocketStation**. Over USB serial, use `set mode pocketstation`. The device remembers the mode across reboots.
 2. Insert the device in a memory card slot and start the game.
-3. Use the buttons as the PocketStation's:
-   - tap left or right for **Left** or **Right**
-   - hold left for **Down**
-   - hold right for **Action** (the round button)
-   - **Up** has no button; use `pks press u` over USB serial or the remote pad below.
-4. To leave the mode, use `set mode normal` (or `set mode ps1` / `set mode ps2`), or power the device off. The mode is not kept after a reboot.
+3. Use the buttons as the PocketStation's, see the table below.
+4. To leave the mode, hold both buttons for 10 seconds, or use `set mode normal` (or `set mode ps1` / `set mode ps2`) over USB serial. Holding both buttons also leaves the mode from an error screen.
+
+| Buttons | PocketStation |
+| --- | --- |
+| Tap left / tap right | **Left** / **Right** |
+| Hold right | **Action** (the round button), for as long as it is held |
+| Hold right, tap left | **Up**. Keep holding right and tap left again for more. |
+| Hold left, tap right | **Down**. Keep holding left and tap right again for more. |
+| Hold left alone for 5 seconds | Out of the slot or back in, see below |
+| Hold both for 5 to 10 seconds, then let go | Reset, like the reset button. **RESET** is shown under the LED once letting go resets. |
+| Hold both for 10 seconds | Leave the mode |
 
 | Choose PocketStation | Running | LED on, Action pressed |
 | --- | --- | --- |
@@ -31,13 +37,13 @@ Put the files in the folder `PocketStation` on the SD card. The mode creates the
 The LCD is shown at twice its size in the middle of the display. The side strips show:
 
 - top left: a PocketStation
-- top right: the red LED, filled while it is on
-- under the LED: **SAVE** while changes are not written to the SD card yet, **OUT** while the PocketStation is out of the slot, **ERR** when saving failed
-- the button hints, shown inverted while the button is pressed
+- top right: the red LED, filled while it is on, and next to it a PS1 memory card while the PocketStation is in the slot, or a handheld while it is out of it
+- under them: **SAVE** while changes are not written to the SD card yet, **ERR** when saving failed, **RESET** while letting go of both buttons resets it
+- the button combinations, drawn from the bottom up: the buttons used (**L** or **R** = tap, the letter in a lit box = hold, **L** and **R** in one box = hold both), the seconds to hold them, and what it does. Left: Left, Up, in or out of the slot, reset. Right: Right, Down, leave the mode, Action. A button's picture is shown inverted while it is pressed.
 
-| Saving | Out of the slot | Error |
-| --- | --- | --- |
-| <img src="images/gui/pocketstation-saving.png" width="256" alt="PocketStation screen showing SAVE"> | <img src="images/gui/pocketstation-out.png" width="256" alt="PocketStation screen showing OUT"> | <img src="images/gui/pocketstation-error.png" width="256" alt="PocketStation screen showing No BIOS"> |
+| Saving | Reset on letting go | Out of the slot | Error |
+| --- | --- | --- | --- |
+| <img src="images/gui/pocketstation-saving.png" width="256" alt="PocketStation screen showing SAVE"> | <img src="images/gui/pocketstation-reset.png" width="256" alt="PocketStation screen showing RESET while both buttons are held"> | <img src="images/gui/pocketstation-out.png" width="256" alt="PocketStation screen with the handheld icon: out of the slot"> | <img src="images/gui/pocketstation-error.png" width="256" alt="PocketStation screen showing No BIOS"> |
 
 The errors are **No SD card**, **No memory**, **No BIOS** (no BIOS file with a size of 16 KB) and **Card error** (`PocketStation.mcr` cannot be created or is not 128 KB).
 
@@ -45,7 +51,7 @@ The errors are **No SD card**, **No memory**, **No BIOS** (no BIOS file with a s
 
 A PocketStation knows whether it is in a console. The device sees this on the memory card port: the PocketStation goes in the slot when the console has been on for 0.1 s, and out of it when the console has been off or absent for 0.3 s. Some programs only run out of the slot, others only in it.
 
-Hold both buttons for 8 seconds to take it out of the slot or put it back by hand. Over USB serial, use `pks undock` and `pks dock`. The setting stays until the next change.
+Hold the left button alone for 5 seconds to take it out of the slot or put it back by hand. Over USB serial, use `pks undock` and `pks dock`. The setting stays until the next change.
 
 ## Saves
 

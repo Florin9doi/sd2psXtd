@@ -118,7 +118,7 @@ static const char help_text[] =
 #endif
 #if WITH_POCKETSTATION
     "  set mode pocketstation              - PocketStation with its BIOS and flash from /PocketStation\n"
-    "                                        (leave with 'set mode normal', not kept after a reboot)\n"
+    "                                        (leave with 'set mode normal' or both buttons for 10 s)\n"
     "  pks [reset|dock|undock|screen]      - PocketStation: status, reset, slot, LCD as text\n"
     "  pks time YYYY-MM-DD HH:MM:SS        - PocketStation: set its clock (misc/pks_time.py sends\n"
     "                                        the PC's time)\n"

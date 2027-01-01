@@ -67,9 +67,10 @@ void settings_set_mx4sio(bool enabled);
 void settings_save_mx4sio(void);
 #endif
 #if WITH_POCKETSTATION
-/* PocketStation mode: not saved, a reboot leaves it */
+/* Same rules as for MX4SIO */
 bool settings_get_pocketstation(void);
 void settings_set_pocketstation(bool enabled);
+void settings_save_pocketstation(void);
 #endif
 #if WITH_GAMESTUDIO
 /* Same rules as for MX4SIO */

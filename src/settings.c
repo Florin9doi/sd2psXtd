@@ -115,6 +115,18 @@ static bool gamestudio_requested;
 static bool gamestudio_saved;
 #endif
 
+#if WITH_POCKETSTATION
+/* Flash-only boot preference like Game Studio */
+#define SETTINGS_POCKETSTATION_OFFSET 56U
+#define SETTINGS_POCKETSTATION_TAG 0x504B5331u
+_Static_assert(SETTINGS_POCKETSTATION_OFFSET >= SETTINGS_SYNC_OFFSET + sizeof(settings_sync_record_t) + 2 * sizeof(uint32_t),
+               "PocketStation preference overlaps the Game Studio preference");
+_Static_assert(SETTINGS_POCKETSTATION_OFFSET + sizeof(uint32_t) <= WEAR_LEVELING_LOGICAL_SIZE,
+               "PocketStation preference exceeds the settings storage");
+static bool pocketstation_requested;
+static bool pocketstation_saved;
+#endif
+
 static settings_t settings;
 /* The settings.ini values as of the last read or write; flash at boot. */
 static serialized_settings_t serialized_settings;
@@ -521,6 +533,14 @@ void settings_init(void) {
     if (reset)
         settings_save_gamestudio();
 #endif
+#if WITH_POCKETSTATION
+    uint32_t pocketstation_record = 0;
+    wear_leveling_read(SETTINGS_POCKETSTATION_OFFSET, &pocketstation_record, sizeof(pocketstation_record));
+    pocketstation_saved = pocketstation_record == SETTINGS_POCKETSTATION_TAG;
+    pocketstation_requested = !reset && pocketstation_saved;
+    if (reset)
+        settings_save_pocketstation();
+#endif
 
     tempmode = settings_get_mode(false);
     temp_usb_mode = USB_MODE_UART;
@@ -568,14 +588,21 @@ void settings_save_mx4sio(void) {
 #endif
 
 #if WITH_POCKETSTATION
-static bool pocketstation_requested;
-
 bool settings_get_pocketstation(void) {
     return pocketstation_requested;
 }
 
 void settings_set_pocketstation(bool enabled) {
     pocketstation_requested = enabled;
+}
+
+void settings_save_pocketstation(void) {
+    if (pocketstation_saved == pocketstation_requested)
+        return;
+    const uint32_t record = pocketstation_requested ? SETTINGS_POCKETSTATION_TAG : 0;
+    if (wear_leveling_write(SETTINGS_POCKETSTATION_OFFSET, &record, sizeof(record)) == WEAR_LEVELING_FAILED)
+        fatal(ERR_SETTINGS, "failed to save PocketStation preference");
+    pocketstation_saved = pocketstation_requested;
 }
 #endif
 

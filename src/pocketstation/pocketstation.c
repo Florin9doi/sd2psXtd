@@ -35,11 +35,13 @@
 #define SAVE_QUIET_US (300u * 1000u)
 #define SAVE_RETRY_US (5u * 1000u * 1000u)
 
-/* Buttons */
+/* Buttons, see buttons_task() */
 #define DEBOUNCE_US     (20u * 1000u)
-#define HOLD_US         (400u * 1000u)
-#define TAP_PULSE_US    (150u * 1000u)
-#define DOCK_HOLD_US    (8000u * 1000u)
+#define HOLD_US         (400u * 1000u)         /* longer than a tap */
+#define TAP_PULSE_US    (150u * 1000u)         /* shortest press sent */
+#define DOCK_HOLD_US    (5000u * 1000u)        /* L alone: in or out of the slot */
+#define RESET_HOLD_US   (5000u * 1000u)        /* both: reset when let go before EXIT_HOLD_US */
+#define EXIT_HOLD_US    (10000u * 1000u)       /* both: leave the mode */
 
 /* Bank slots from the heap; this much heap stays free */
 #define HEAP_SLOTS_MAX  4u
@@ -60,18 +62,24 @@ static uint32_t last_dirty_time, retry_time;
 static bool save_failed;
 static bool pending_dirty;
 
-/* Buttons */
+/* Buttons: [0] = L, [1] = R */
 typedef struct {
     bool raw, state;
     uint32_t change_time;
     uint32_t press_time;
-    bool ignored;   /* woke the display */
-    bool held;      /* long press reported */
+    bool ignored;   /* woke the display up */
+    bool alone;     /* the other button stayed up during this press */
+    bool long_done; /* the long press did something: no tap */
+    bool chord_tap; /* pressed while the other one is held: Up (L) or Down (R) */
     uint32_t pulse_until;
+    uint8_t pulse;  /* sent until pulse_until */
 } button_t;
 static button_t buttons[2];
+static bool chord;          /* both went down, until both are up */
+static bool chord_used;     /* a tap in the chord: no reset or exit */
+static bool both_held;      /* both held since the start of the chord */
 static uint32_t both_since;
-static bool both_done;
+static uint8_t combo;       /* POCKETSTATION_COMBO_* */
 static uint8_t pks_buttons;
 /* From the serial console */
 static uint8_t serial_buttons;
@@ -221,51 +229,106 @@ static void save_task(void) {
 /* ---------------------------------------------------------------- buttons */
 
 #if WITH_GUI
+/*
+ *   tap L / tap R                     Left / Right
+ *   hold R                            Action, while held
+ *   hold R, tap L (again and again)   Up
+ *   hold L, tap R (again and again)   Down
+ *   hold L alone for 5 s              out of the slot or back in
+ *   hold both for 5-10 s, let go      reset
+ *   hold both for 10 s                leave the mode (also on the error screen)
+ * Both going down starts a chord: from then on, until both are up, a press
+ * of one button while the other is held is Up or Down. A press that wakes
+ * the display up does nothing else.
+ */
 static void buttons_task(void) {
     const uint32_t now = time_us_32();
     uint8_t out = 0;
+
     for (int i = 0; i < 2; i++) {
         button_t *b = &buttons[i];
+        button_t *other = &buttons[i ^ 1];
         const bool raw = input_is_down_raw(i) != 0;
         if (raw != b->raw) {
             b->raw = raw;
             b->change_time = now;
         }
-        if (b->raw != b->state && now - b->change_time >= DEBOUNCE_US) {
-            b->state = b->raw;
-            if (b->state) {
-                b->press_time = now;
-                b->held = false;
-                /* A press that wakes the display up does nothing else */
-                b->ignored = !oled_is_powered_on();
-                oled_update_last_action_time();
-            } else if (!b->ignored && !b->held && !both_done) {
+        if (b->raw == b->state || now - b->change_time < DEBOUNCE_US)
+            continue;
+        b->state = b->raw;
+        if (b->state) {
+            b->press_time = now;
+            b->long_done = b->chord_tap = false;
+            b->ignored = !oled_is_powered_on();
+            oled_update_last_action_time();
+            if (b->ignored)
+                continue;
+            const bool other_down = other->state && !other->ignored;
+            b->alone = !other_down;
+            if (other_down) {
+                other->alone = false;
+                if (!chord) {
+                    chord = true;
+                    chord_used = false;
+                    both_held = true;
+                    both_since = now;
+                } else {
+                    chord_used = true;
+                    b->chord_tap = true;
+                    b->pulse = i == 0 ? PKS_BUTTON_UP : PKS_BUTTON_DOWN;
+                    b->pulse_until = now + TAP_PULSE_US;
+                }
+            }
+        } else {
+            if (both_held) {
+                /* The first one let go ends the long press of both */
+                if (running && !chord_used && now - both_since >= RESET_HOLD_US)
+                    pocketstation_reset();
+                both_held = false;
+            }
+            if (!b->ignored && !chord && b->alone && !b->long_done && now - b->press_time < HOLD_US) {
+                b->pulse = i == 0 ? PKS_BUTTON_LEFT : PKS_BUTTON_RIGHT;
                 b->pulse_until = now + TAP_PULSE_US;
             }
+            b->chord_tap = false;
+            if (!other->state)
+                chord = false;
         }
-        if (b->state && !b->ignored && !both_done && now - b->press_time >= HOLD_US)
-            b->held = true;
-        if (b->state && b->held && !both_done)
-            out |= i == 0 ? PKS_BUTTON_DOWN : PKS_BUTTON_ACTION;
-        if ((int32_t)(b->pulse_until - now) > 0)
-            out |= i == 0 ? PKS_BUTTON_LEFT : PKS_BUTTON_RIGHT;
     }
 
-    /* Both held: out of the slot or back in */
-    if (buttons[0].state && buttons[1].state && !buttons[0].ignored && !buttons[1].ignored) {
-        if (!both_since)
-            both_since = now | 1u;
-        if (!both_done && now - both_since >= DOCK_HOLD_US) {
-            both_done = true;
-            pocketstation_set_docked(!docked);
+    combo = POCKETSTATION_COMBO_NONE;
+    if (both_held && !chord_used) {
+        const uint32_t held = now - both_since;
+        if (held >= EXIT_HOLD_US) {
+            both_held = false;
+            chord_used = true; /* nothing more until both are up */
+            printf("PocketStation: leaving\n");
+            settings_set_pocketstation(false);
+        } else if (held >= RESET_HOLD_US && running) {
+            combo = POCKETSTATION_COMBO_RESET;
         }
-    } else {
-        both_since = 0;
-        if (!buttons[0].state && !buttons[1].state)
-            both_done = false;
     }
-    if (both_done)
-        out = 0;
+    if (!running) {
+        input_flush();
+        return;
+    }
+
+    button_t *l = &buttons[0], *r = &buttons[1];
+    if (l->state && !l->ignored && l->alone && !l->long_done && now - l->press_time >= DOCK_HOLD_US) {
+        l->long_done = true;
+        pocketstation_set_docked(!docked);
+    }
+    if (r->state && !r->ignored && r->alone && now - r->press_time >= HOLD_US) {
+        r->long_done = true;
+        out |= PKS_BUTTON_ACTION;
+    }
+    for (int i = 0; i < 2; i++) {
+        button_t *b = &buttons[i];
+        if (b->state && b->chord_tap)
+            out |= i == 0 ? PKS_BUTTON_UP : PKS_BUTTON_DOWN;
+        if ((int32_t)(b->pulse_until - now) > 0)
+            out |= b->pulse;
+    }
     if (serial_buttons && (int32_t)(serial_until - now) > 0)
         out |= serial_buttons;
     else
@@ -337,6 +400,7 @@ void pocketstation_get_status(pocketstation_status_t *status) {
         .save_failed = save_failed,
         .buttons = pks_buttons,
         .held = (uint8_t)((buttons[0].state ? 1u : 0u) | (buttons[1].state ? 2u : 0u)),
+        .combo = combo,
         .screen_version = screen_version,
         .rows = screen.rows,
     };
@@ -378,12 +442,14 @@ void pocketstation_init(void) {
 #if WITH_GUI
     gui_init();
 #endif
+    settings_save_pocketstation(); /* flash write, before Core 1 runs */
     error = NULL;
     running = false;
     save_failed = pending_dirty = false;
     memset(buttons, 0, sizeof(buttons));
-    both_since = 0;
-    both_done = false;
+    chord = chord_used = false;
+    both_held = false;
+    combo = POCKETSTATION_COMBO_NONE;
     pks_buttons = 0;
     serial_buttons = 0;
     docked = true;
@@ -438,10 +504,7 @@ bool pocketstation_task(void) {
     dock_task();
 #if WITH_GUI
     input_task(); /* debounce state for the display wake-up */
-    if (running)
-        buttons_task();
-    else
-        input_flush();
+    buttons_task(); /* on the error screen too, to leave */
     update_display();
     gui_task();
     oled_task();
@@ -467,6 +530,7 @@ void pocketstation_deinit(void) {
         sd_close(card_fd);
     card_fd = -1;
     free_memory();
+    settings_save_pocketstation();
     usb_session_set_reset_blocked(false);
 #if WITH_GUI
     gui_pocketstation(false);
